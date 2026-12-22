@@ -3,6 +3,7 @@ package ufo_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -13,8 +14,13 @@ import (
 
 type runnerFunc func(context.Context, string, string) (string, error)
 
-func (f runnerFunc) Run(ctx context.Context, id, input string, _ []ufo.HistoryTurn) (string, error) {
-	return f(ctx, id, input)
+func (f runnerFunc) Run(ctx context.Context, id, input string, _ []ufo.HistoryTurn) (ufo.RunResult, error) {
+	reply, err := f(ctx, id, input)
+	return ufo.RunResult{Steps: assistantSteps(reply)}, err
+}
+
+func assistantSteps(text string) []ufo.TurnStep {
+	return []ufo.TurnStep{ufo.AssistantStep{Text: text}}
 }
 
 type storeFunc func(context.Context, string, ufo.CompletedTurn) error
@@ -113,7 +119,7 @@ func TestTurnLifecycle(t *testing.T) {
 		runGate.Release()
 		waited := waitAsync(ctx, first)
 		synctest.Wait()
-		expectCall(t, saves, saveCall{"one", ufo.CompletedTurn{Input: "first", Reply: "reply to first"}})
+		expectCall(t, saves, saveCall{"one", ufo.CompletedTurn{Input: "first", Steps: assistantSteps("reply to first")}})
 		expectNoCall(t, waited, "Wait result before save finished")
 		expectBusy(t, sameID.TrySubmit(ctx, "rejected during save"))
 
@@ -121,7 +127,7 @@ func TestTurnLifecycle(t *testing.T) {
 		other := acceptedTurn(t, h.Session("two").TrySubmit(ctx, "other"))
 		expectReply(t, other, "reply to other")
 		expectCall(t, runs, runCall{"two", "other"})
-		expectCall(t, saves, saveCall{"two", ufo.CompletedTurn{Input: "other", Reply: "reply to other"}})
+		expectCall(t, saves, saveCall{"two", ufo.CompletedTurn{Input: "other", Steps: assistantSteps("reply to other")}})
 
 		// Once saved, Wait returns the reply and the original ID is immediately reusable.
 		saveGate.Release()
@@ -133,7 +139,7 @@ func TestTurnLifecycle(t *testing.T) {
 		expectReply(t, next, "reply to next")
 		synctest.Wait()
 		expectCall(t, runs, runCall{"one", "next"})
-		expectCall(t, saves, saveCall{"one", ufo.CompletedTurn{Input: "next", Reply: "reply to next"}})
+		expectCall(t, saves, saveCall{"one", ufo.CompletedTurn{Input: "next", Steps: assistantSteps("reply to next")}})
 
 		// The rejected inputs were not run, saved, or queued to run after release.
 		expectNoCall(t, runs, "extra runner call")
@@ -231,7 +237,7 @@ func TestCancelingWaitDoesNotCancelTurn(t *testing.T) {
 
 		runGate.Release()
 		expectReply(t, turn, "reply")
-		expectCall(t, saves, ufo.CompletedTurn{Input: "accepted", Reply: "reply"})
+		expectCall(t, saves, ufo.CompletedTurn{Input: "accepted", Steps: assistantSteps("reply")})
 	})
 }
 
@@ -270,13 +276,13 @@ func TestTurnFailuresReleaseSession(t *testing.T) {
 				if failAt == "runner" {
 					expectNoCall(t, saves, "store call after runner failure")
 				} else {
-					expectCall(t, saves, ufo.CompletedTurn{Input: "fail", Reply: "reply"})
+					expectCall(t, saves, ufo.CompletedTurn{Input: "fail", Steps: assistantSteps("reply")})
 				}
 
 				// Neither kind of failure leaves the session reserved.
 				retry := acceptedTurn(t, session.TrySubmit(ctx, "retry"))
 				expectReply(t, retry, "reply")
-				expectCall(t, saves, ufo.CompletedTurn{Input: "retry", Reply: "reply"})
+				expectCall(t, saves, ufo.CompletedTurn{Input: "retry", Steps: assistantSteps("reply")})
 			})
 		})
 	}
@@ -347,11 +353,11 @@ func expectReply(t *testing.T, turn ufo.Turn, want string) {
 	}
 }
 
-func expectCall[T comparable](t *testing.T, calls <-chan T, want T) {
+func expectCall[T any](t *testing.T, calls <-chan T, want T) {
 	t.Helper()
 	select {
 	case got := <-calls:
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("call = %+v, want %+v", got, want)
 		}
 	default:

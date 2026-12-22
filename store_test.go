@@ -2,6 +2,7 @@ package ufo_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"ufo"
@@ -12,9 +13,9 @@ import (
 func TestHistoryKeepsSaveOrderAndSeparatesSessions(t *testing.T) {
 	ctx := context.Background()
 	store := ufo.NewInMemoryStore()
-	first := ufo.CompletedTurn{Input: "z first", Reply: "first reply"}
-	second := ufo.CompletedTurn{Input: "a second", Reply: "second reply"}
-	other := ufo.CompletedTurn{Input: "other input", Reply: "other reply"}
+	first := ufo.CompletedTurn{Input: "z first", Steps: assistantSteps("first reply")}
+	second := ufo.CompletedTurn{Input: "a second", Steps: assistantSteps("second reply")}
+	other := ufo.CompletedTurn{Input: "other input", Steps: assistantSteps("other reply")}
 	for _, save := range []struct {
 		id   string
 		turn ufo.CompletedTurn
@@ -46,12 +47,8 @@ func TestHistoryKeepsSaveOrderAndSeparatesSessions(t *testing.T) {
 			}
 			for i, want := range tc.want {
 				turn := got[i]
-				if turn.Input != want.Input || turn.Reply != want.Reply {
+				if turn.Input != want.Input || !reflect.DeepEqual(turn.Steps, want.Steps) {
 					t.Errorf("History(%q)[%d] = %+v, want %+v", tc.id, i, turn, want)
-				}
-				// Tool capture isn't supported yet, so history must not report tool calls.
-				if len(turn.ToolCalls) != 0 {
-					t.Errorf("History(%q)[%d] has unexpected tool calls: %+v", tc.id, i, turn.ToolCalls)
 				}
 			}
 		})
@@ -63,7 +60,7 @@ func TestHistoryKeepsSaveOrderAndSeparatesSessions(t *testing.T) {
 func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 	ctx := context.Background()
 	store := ufo.NewInMemoryStore()
-	saved := ufo.CompletedTurn{Input: "original input", Reply: "original reply"}
+	saved := ufo.CompletedTurn{Input: "original input", Steps: assistantSteps("original reply")}
 	if err := store.AppendTurn(ctx, "one", saved); err != nil {
 		t.Fatalf("AppendTurn(): %v", err)
 	}
@@ -72,10 +69,10 @@ func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 	if err != nil || len(snapshot) != 1 {
 		t.Fatalf("History() = (%+v, %v), want one saved turn", snapshot, err)
 	}
-	snapshot[0] = ufo.HistoryTurn{Input: "edited input", Reply: "edited reply"}
+	snapshot[0] = ufo.HistoryTurn{Input: "edited input", Steps: assistantSteps("edited reply")}
 
 	fresh, err := store.History(ctx, "one")
-	if err != nil || len(fresh) != 1 || fresh[0].Input != saved.Input || fresh[0].Reply != saved.Reply {
+	if err != nil || len(fresh) != 1 || fresh[0].Input != saved.Input || !reflect.DeepEqual(fresh[0].Steps, saved.Steps) {
 		t.Fatalf("History() after editing the snapshot = (%+v, %v), want the original turn %+v", fresh, err, saved)
 	}
 }

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -56,14 +57,33 @@ func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string) (
 	if err != nil {
 		return "", fmt.Errorf("ufo: read history: %w", err)
 	}
-	reply, err := h.runner.Run(ctx, sessionID, input, history)
+	result, err := h.runner.Run(ctx, sessionID, input, history)
 	if err != nil {
 		return "", err
 	}
-	if err := h.store.AppendTurn(ctx, sessionID, CompletedTurn{Input: input, Reply: reply}); err != nil {
+	reply, ok := finalAssistantText(result.Steps)
+	if !ok {
+		return "", errors.New("ufo: runner result must end with an assistant step")
+	}
+	completed := CompletedTurn{Input: input, Steps: result.Steps}
+	if err := h.store.AppendTurn(ctx, sessionID, completed); err != nil {
 		return "", fmt.Errorf("ufo: save turn: %w", err)
 	}
 	return reply, nil
+}
+
+func finalAssistantText(steps []TurnStep) (string, bool) {
+	if len(steps) != 0 {
+		switch step := steps[len(steps)-1].(type) {
+		case AssistantStep:
+			return step.Text, true
+		case *AssistantStep:
+			if step != nil {
+				return step.Text, true
+			}
+		}
+	}
+	return "", false
 }
 
 type submission struct {

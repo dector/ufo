@@ -9,11 +9,21 @@ type (
 	Turn           = harness.Turn
 	HarnessBuilder = harness.HarnessBuilder
 	Runner         = harness.Runner
+	RunResult      = harness.RunResult
 	CompletedTurn  = harness.CompletedTurn
 	HistoryTurn    = harness.HistoryTurn
+	TurnStep       = harness.TurnStep
+	AssistantStep  = harness.AssistantStep
 	ToolCall       = harness.ToolCall
+	ToolCallStatus = harness.ToolCallStatus
+	ToolResultStep = harness.ToolResultStep
 	Store          = harness.Store
 	InMemoryStore  = harness.InMemoryStore
+)
+
+const (
+	ToolCallSucceeded = harness.ToolCallSucceeded
+	ToolCallFailed    = harness.ToolCallFailed
 )
 
 var ErrSessionBusy = harness.ErrSessionBusy

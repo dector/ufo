@@ -3,27 +3,28 @@ package ufo_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
 	"ufo"
 )
 
-type historyRunnerFunc func(context.Context, string, string, []ufo.HistoryTurn) (string, error)
+type historyRunnerFunc func(context.Context, string, string, []ufo.HistoryTurn) (ufo.RunResult, error)
 
-func (f historyRunnerFunc) Run(ctx context.Context, id, input string, history []ufo.HistoryTurn) (string, error) {
+func (f historyRunnerFunc) Run(ctx context.Context, id, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
 	return f(ctx, id, input, history)
 }
 
 func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 	ctx := context.Background()
 	seen := make(chan []ufo.HistoryTurn, 1)
-	runner := historyRunnerFunc(func(_ context.Context, _, input string, history []ufo.HistoryTurn) (string, error) {
+	runner := historyRunnerFunc(func(_ context.Context, _, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
 		seen <- history
 		if input == "What's my name?" && len(history) > 0 && history[0].Input == "My name is Sam" {
-			return "Sam", nil
+			return ufo.RunResult{Steps: assistantSteps("Sam")}, nil
 		}
-		return "OK", nil
+		return ufo.RunResult{Steps: assistantSteps("OK")}, nil
 	})
 	h := buildHarness(t, runner, ufo.NewInMemoryStore())
 
@@ -34,18 +35,18 @@ func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 		{id: "one", input: "My name is Sam", reply: "OK"},
 		{id: "two", input: "My name is Alex", reply: "OK"},
 		{id: "one", input: "I'm back", reply: "OK", prior: []ufo.HistoryTurn{
-			{Input: "My name is Sam", Reply: "OK"},
+			{Input: "My name is Sam", Steps: assistantSteps("OK")},
 		}},
 		{id: "one", input: "What's my name?", reply: "Sam", prior: []ufo.HistoryTurn{
-			{Input: "My name is Sam", Reply: "OK"},
-			{Input: "I'm back", Reply: "OK"},
+			{Input: "My name is Sam", Steps: assistantSteps("OK")},
+			{Input: "I'm back", Steps: assistantSteps("OK")},
 		}},
 	} {
 		turn := acceptedTurn(t, h.Session(tc.id).TrySubmit(ctx, tc.input))
 		expectReply(t, turn, tc.reply)
 		got := <-seen
 		if !slices.EqualFunc(got, tc.prior, func(a, b ufo.HistoryTurn) bool {
-			return a.Input == b.Input && a.Reply == b.Reply && slices.Equal(a.ToolCalls, b.ToolCalls)
+			return a.Input == b.Input && reflect.DeepEqual(a.Steps, b.Steps)
 		}) {
 			t.Errorf("runner history for %q in %q = %+v, want %+v", tc.input, tc.id, got, tc.prior)
 		}

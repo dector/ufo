@@ -15,6 +15,6 @@ type fixedRunner struct {
 	reply string
 }
 
-func (r fixedRunner) Run(context.Context, string, string, []ufo.HistoryTurn) (string, error) {
-	return r.reply, nil
+func (r fixedRunner) Run(context.Context, string, string, []ufo.HistoryTurn) (ufo.RunResult, error) {
+	return ufo.RunResult{Steps: []ufo.TurnStep{ufo.AssistantStep{Text: r.reply}}}, nil
 }
