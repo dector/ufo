@@ -40,3 +40,42 @@ type Turn interface {
 	// Canceling the context stops waiting without canceling the turn.
 	Wait(ctx context.Context) (string, error)
 }
+
+// HarnessBuilder configures and builds a harness.
+type HarnessBuilder interface {
+	WithStore(store Store) HarnessBuilder
+	WithRunner(runner Runner) HarnessBuilder
+	Build() (Harness, error)
+}
+
+// NewBuilder creates a builder with neither a runner nor a store configured.
+func NewBuilder() HarnessBuilder {
+	return &builder{}
+}
+
+// Runner produces replies. Calls for different sessions may run concurrently.
+// The context retains submission values, but not its cancellation or deadline.
+type Runner interface {
+	Run(ctx context.Context, sessionID, input string) (reply string, err error)
+}
+
+// CompletedTurn is a successful exchange to be saved together.
+type CompletedTurn struct {
+	Input string
+	Reply string
+}
+
+// Store saves completed turns. Implementations must support concurrent calls.
+type Store interface {
+	AppendTurn(ctx context.Context, sessionID string, turn CompletedTurn) error
+}
+
+// InMemoryStore is the contract for an in-memory store.
+type InMemoryStore interface {
+	Store
+}
+
+// NewInMemoryStore creates an empty store that is lost when the process exits.
+func NewInMemoryStore() InMemoryStore {
+	return &memoryStore{turns: make(map[string][]CompletedTurn)}
+}

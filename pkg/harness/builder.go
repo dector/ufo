@@ -2,18 +2,6 @@ package harness
 
 import "errors"
 
-// HarnessBuilder configures and builds a harness.
-type HarnessBuilder interface {
-	WithStore(store Store) HarnessBuilder
-	WithRunner(runner Runner) HarnessBuilder
-	Build() (Harness, error)
-}
-
-// NewBuilder creates a builder with neither a runner nor a store configured.
-func NewBuilder() HarnessBuilder {
-	return &builder{}
-}
-
 type builder struct {
 	store  Store
 	runner Runner
