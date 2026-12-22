@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -21,19 +22,36 @@ const (
 )
 
 func main() {
-	if err := runChat(context.Background(), os.Stdin, os.Stdout); err != nil {
+	real := flag.Bool("real", false, "use LlmRunner with .env.local")
+	flag.Parse()
+	if err := runDemo(context.Background(), os.Stdin, os.Stdout, *real); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)
 		os.Exit(1)
 	}
 }
 
+func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error {
+	if !real {
+		return runChat(ctx, in, out)
+	}
+	runner, err := loadLlmRunner(".env.local")
+	if err != nil {
+		return err
+	}
+	return runChatWithRunner(ctx, in, out, runner, "LLM demo (backend calls not implemented)")
+}
+
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
+	return runChatWithRunner(ctx, in, out, echoRunner{}, "Shuffled echo demo")
+}
+
+func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, title string) error {
 	store, err := ufo.NewInMemoryStore()
 	if err != nil {
 		return err
 	}
 	defer store.Close()
-	harness, err := ufo.NewBuilder().WithStore(store).WithRunner(echoRunner{}).Build()
+	harness, err := ufo.NewBuilder().WithStore(store).WithRunner(runner).Build()
 	if err != nil {
 		return err
 	}
@@ -44,7 +62,7 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 	var session ufo.Session
 	var pending ufo.LiveTurn
 
-	fmt.Fprintln(out, "Shuffled echo demo. Use /new to start, /export to print completed turns as JSON, /close to end a thread, or Ctrl+D to exit.")
+	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, or Ctrl+D to exit.\n", title)
 	for {
 		switch state {
 		case noThread:
