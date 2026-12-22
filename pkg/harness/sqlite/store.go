@@ -18,8 +18,6 @@ import (
 //go:embed schema.sql
 var sqliteSchema string
 
-const sqliteSchemaVersion = 2
-
 type sqliteStore struct {
 	db *sql.DB
 }
@@ -39,7 +37,7 @@ type ReadOnlyStore interface {
 	Close() error
 }
 
-// NewReadOnly opens an existing SQLite database with the current schema.
+// NewReadOnly opens an existing SQLite database without initializing the schema.
 func NewReadOnly(path string) (ReadOnlyStore, error) {
 	dsn, err := fileDSN(path)
 	if err != nil {
@@ -50,14 +48,9 @@ func NewReadOnly(path string) (ReadOnlyStore, error) {
 		return nil, fmt.Errorf("ufo: open read-only SQLite: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ufo: open read-only SQLite: %w", err)
-	}
-	if version != sqliteSchemaVersion {
-		db.Close()
-		return nil, unsupportedSchemaVersion(version)
 	}
 	return readOnlyStore{store: &sqliteStore{db: db}}, nil
 }
@@ -119,36 +112,10 @@ func initSQLite(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	var version int
-	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
-		return err
-	}
-	switch version {
-	case sqliteSchemaVersion:
-		return tx.Commit()
-	case 0:
-		// SQLite also reports version zero for populated databases with no version set.
-		var populated bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*')`).Scan(&populated); err != nil {
-			return err
-		}
-		if populated {
-			return unsupportedSchemaVersion(version)
-		}
-	default:
-		return unsupportedSchemaVersion(version)
-	}
 	if _, err := tx.Exec(sqliteSchema); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", sqliteSchemaVersion)); err != nil {
-		return err
-	}
 	return tx.Commit()
-}
-
-func unsupportedSchemaVersion(version int) error {
-	return fmt.Errorf("unsupported SQLite schema version %d (want %d); use a new database file", version, sqliteSchemaVersion)
 }
 
 func (s *sqliteStore) Close() error {

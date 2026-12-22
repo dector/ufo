@@ -63,7 +63,7 @@ var (
 	ErrTurnEventsLagged     = harness.ErrTurnEventsLagged
 )
 
-// NewReadOnlySQLiteStore opens an existing database with the current schema.
+// NewReadOnlySQLiteStore opens an existing database without initializing the schema.
 func NewReadOnlySQLiteStore(path string) (ReadOnlySQLiteStore, error) {
 	return sqlite.NewReadOnly(path)
 }
@@ -73,7 +73,7 @@ func NewInMemoryStore() (InMemoryStore, error) {
 	return sqlite.NewInMemory()
 }
 
-// NewSQLiteStore opens or creates a SQLite database at path. It rejects older schemas.
+// NewSQLiteStore opens or creates a SQLite database at path without migrating existing tables.
 // Callers must ensure that only one writable harness uses the database at a time.
 func NewSQLiteStore(path string) (SQLiteStore, error) {
 	return sqlite.New(path)
