@@ -1,0 +1,4 @@
+task demo {
+  description "Launch the interactive harness demo"
+  cmd "go run ./cmd/demo"
+}
