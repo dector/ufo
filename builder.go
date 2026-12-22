@@ -15,9 +15,9 @@ type HarnessBuilder interface {
 	// WithInMemoryStore selects a fresh private SQLite store for writable mode.
 	WithInMemoryStore() HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
-	// WithAutoInterruptOnFind marks stale running turns when FindConversation
+	// WithAutoAbandonOnFind marks stale running turns when FindConversation
 	// reopens an existing writable conversation. Use only after the previous writer has stopped.
-	WithAutoInterruptOnFind() HarnessBuilder
+	WithAutoAbandonOnFind() HarnessBuilder
 	ReadOnly() HarnessBuilder
 	Build() (Harness, error)
 }
@@ -72,8 +72,8 @@ func (b *builder) WithRunner(runner Runner) HarnessBuilder {
 	return b
 }
 
-func (b *builder) WithAutoInterruptOnFind() HarnessBuilder {
-	b.inner.WithAutoInterruptOnFind()
+func (b *builder) WithAutoAbandonOnFind() HarnessBuilder {
+	b.inner.WithAutoAbandonOnFind()
 	return b
 }
 

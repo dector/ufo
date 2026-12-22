@@ -6,10 +6,10 @@ import (
 )
 
 type builder struct {
-	provider            StoreProvider
-	runner              Runner
-	readOnly            bool
-	autoInterruptOnFind bool
+	provider          StoreProvider
+	runner            Runner
+	readOnly          bool
+	autoAbandonOnFind bool
 }
 
 func (b *builder) WithStoreProvider(provider StoreProvider) HarnessBuilder {
@@ -22,8 +22,8 @@ func (b *builder) WithRunner(runner Runner) HarnessBuilder {
 	return b
 }
 
-func (b *builder) WithAutoInterruptOnFind() HarnessBuilder {
-	b.autoInterruptOnFind = true
+func (b *builder) WithAutoAbandonOnFind() HarnessBuilder {
+	b.autoAbandonOnFind = true
 	return b
 }
 
@@ -53,11 +53,11 @@ func (b *builder) Build() (Harness, error) {
 	if !ok {
 		return nil, rejectStore(cleanup, errors.New("ufo: writable harness requires a writable store"))
 	}
-	if _, ok := writable.(InterruptionStore); b.autoInterruptOnFind && !ok {
-		return nil, rejectStore(cleanup, ErrInterruptionUnavailable)
+	if _, ok := writable.(AbandonmentStore); b.autoAbandonOnFind && !ok {
+		return nil, rejectStore(cleanup, ErrAbandonmentUnavailable)
 	}
 	return &turnHarness{
-		store: writable, runner: b.runner, autoInterruptOnFind: b.autoInterruptOnFind,
+		store: writable, runner: b.runner, autoAbandonOnFind: b.autoAbandonOnFind,
 		busy: make(map[string]struct{}), lifecycle: lifecycle{cleanup: cleanup},
 	}, nil
 }

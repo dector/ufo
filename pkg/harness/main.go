@@ -16,8 +16,8 @@ var ErrConversationNotFound = errors.New("ufo: conversation not found")
 // ErrConversationLookupUnavailable indicates that the store does not support conversation lookup.
 var ErrConversationLookupUnavailable = errors.New("ufo: store does not support conversation lookup")
 
-// ErrInterruptionUnavailable indicates that the store does not support marking interrupted turns.
-var ErrInterruptionUnavailable = errors.New("ufo: store does not support marking interrupted turns")
+// ErrAbandonmentUnavailable indicates that the store does not support marking turns as abandoned.
+var ErrAbandonmentUnavailable = errors.New("ufo: store does not support marking turns as abandoned")
 
 // ErrTurnCanceled is the outcome of an explicit turn cancellation.
 var ErrTurnCanceled = errors.New("ufo: turn canceled")
@@ -50,15 +50,15 @@ type Harness interface {
 	Close(ctx context.Context) error
 }
 
-// ConversationInterrupter is an optional Harness capability for crash recovery.
-type ConversationInterrupter interface {
+// ConversationAbandoner is an optional Harness capability for crash recovery.
+type ConversationAbandoner interface {
 	Harness
-	// MarkInterruptedIfNeeded marks running turns in an existing conversation as
-	// interrupted and returns the number changed. It never replays turns or
+	// MarkAbandonedIfNeeded marks running turns in an existing conversation as
+	// abandoned and returns the number changed. It never replays turns or
 	// changes accepted turns. The caller must ensure the previous writer has stopped.
 	// It returns ErrConversationBusy if a turn is active in this harness,
-	// ErrReadOnly in read-only mode, or ErrInterruptionUnavailable for unsupported stores.
-	MarkInterruptedIfNeeded(ctx context.Context, conversationID string) (int64, error)
+	// ErrReadOnly in read-only mode, or ErrAbandonmentUnavailable for unsupported stores.
+	MarkAbandonedIfNeeded(ctx context.Context, conversationID string) (int64, error)
 }
 
 // Conversation is a handle to one conversation.
@@ -200,10 +200,10 @@ type StoreProvider func(args StoreArgs) (store HistoryStore, cleanup func() erro
 type HarnessBuilder interface {
 	WithStoreProvider(provider StoreProvider) HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
-	// WithAutoInterruptOnFind makes FindConversation mark stale running turns
+	// WithAutoAbandonOnFind makes FindConversation mark stale running turns
 	// when reopening an existing writable conversation. The caller must ensure
 	// the previous writer has stopped. The option has no effect in read-only mode.
-	WithAutoInterruptOnFind() HarnessBuilder
+	WithAutoAbandonOnFind() HarnessBuilder
 	// ReadOnly disables writes and recovery and does not require a runner.
 	ReadOnly() HarnessBuilder
 	// Build requires a Store and runner in writable mode, or just a HistoryStore in read-only mode.
@@ -286,12 +286,12 @@ type ConversationLookupStore interface {
 	ConversationExists(ctx context.Context, uid string) (bool, error)
 }
 
-// InterruptionStore is an optional Store capability for crash recovery.
-type InterruptionStore interface {
+// AbandonmentStore is an optional Store capability for crash recovery.
+type AbandonmentStore interface {
 	ConversationLookupStore
-	// MarkInterruptedIfNeeded changes only running turns for conversationID
-	// to interrupted, preserving their saved parts, and returns the number changed.
-	MarkInterruptedIfNeeded(ctx context.Context, conversationID string) (int64, error)
+	// MarkAbandonedIfNeeded changes only running turns for conversationID
+	// to abandoned, preserving their saved parts, and returns the number changed.
+	MarkAbandonedIfNeeded(ctx context.Context, conversationID string) (int64, error)
 }
 
 // Store records turn acceptance and outcomes. Implementations must support concurrent calls.

@@ -10,9 +10,9 @@ import (
 
 type turnHarness struct {
 	lifecycle
-	store               Store
-	runner              Runner
-	autoInterruptOnFind bool
+	store             Store
+	runner            Runner
+	autoAbandonOnFind bool
 
 	mu   sync.Mutex
 	busy map[string]struct{}
@@ -33,8 +33,8 @@ func (h *turnHarness) Conversation(ctx context.Context) (Conversation, error) {
 }
 
 func (h *turnHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
-	if h.autoInterruptOnFind {
-		if _, err := h.MarkInterruptedIfNeeded(ctx, uid); err != nil {
+	if h.autoAbandonOnFind {
+		if _, err := h.MarkAbandonedIfNeeded(ctx, uid); err != nil {
 			return nil, err
 		}
 	} else if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
@@ -43,14 +43,14 @@ func (h *turnHarness) FindConversation(ctx context.Context, uid string) (Convers
 	return turnConversation{harness: h, id: uid}, nil
 }
 
-func (h *turnHarness) MarkInterruptedIfNeeded(ctx context.Context, uid string) (int64, error) {
+func (h *turnHarness) MarkAbandonedIfNeeded(ctx context.Context, uid string) (int64, error) {
 	if err := h.begin(); err != nil {
 		return 0, err
 	}
 	defer h.end()
-	store, ok := h.store.(InterruptionStore)
+	store, ok := h.store.(AbandonmentStore)
 	if !ok {
-		return 0, ErrInterruptionUnavailable
+		return 0, ErrAbandonmentUnavailable
 	}
 	if err := requireConversation(ctx, h.store, uid); err != nil {
 		return 0, err
@@ -70,9 +70,9 @@ func (h *turnHarness) MarkInterruptedIfNeeded(ctx context.Context, uid string) (
 		h.mu.Unlock()
 	}()
 
-	n, err := store.MarkInterruptedIfNeeded(ctx, uid)
+	n, err := store.MarkAbandonedIfNeeded(ctx, uid)
 	if err != nil {
-		return 0, fmt.Errorf("ufo: mark interrupted turns: %w", err)
+		return 0, fmt.Errorf("ufo: mark turns as abandoned: %w", err)
 	}
 	return n, nil
 }

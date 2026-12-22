@@ -11,7 +11,7 @@ import (
 	"ufo"
 )
 
-func TestConversationInterruption(t *testing.T) {
+func TestConversationAbandonment(t *testing.T) {
 	for _, mode := range []string{"manual", "auto on find", "read-only"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -51,7 +51,7 @@ func TestConversationInterruption(t *testing.T) {
 				return "", nil
 			}))
 			if mode != "manual" {
-				builder.WithAutoInterruptOnFind()
+				builder.WithAutoAbandonOnFind()
 			}
 			if mode == "read-only" {
 				builder.ReadOnly()
@@ -79,28 +79,28 @@ func TestConversationInterruption(t *testing.T) {
 			if err != nil || conversation.UID() != id {
 				t.Fatalf("FindConversation: %v, %v", conversation, err)
 			}
-			recoverer := h.(ufo.ConversationInterrupter)
+			recoverer := h.(ufo.ConversationAbandoner)
 			switch mode {
 			case "manual":
 				checkStatus(running, "running") // Default find does not write.
-				if n, err := recoverer.MarkInterruptedIfNeeded(ctx, id); n != 1 || err != nil {
+				if n, err := recoverer.MarkAbandonedIfNeeded(ctx, id); n != 1 || err != nil {
 					t.Fatalf("manual recovery = %d, %v; want 1, nil", n, err)
 				}
 			case "auto on find":
-				checkStatus(running, "interrupted")
+				checkStatus(running, "abandoned")
 			case "read-only":
-				if n, err := recoverer.MarkInterruptedIfNeeded(ctx, id); n != 0 || !errors.Is(err, ufo.ErrReadOnly) {
+				if n, err := recoverer.MarkAbandonedIfNeeded(ctx, id); n != 0 || !errors.Is(err, ufo.ErrReadOnly) {
 					t.Fatalf("read-only recovery = %d, %v; want 0, ErrReadOnly", n, err)
 				}
 			}
 			if mode == "read-only" {
 				checkStatus(running, "running")
 			} else {
-				checkStatus(running, "interrupted")
-				if n, err := recoverer.MarkInterruptedIfNeeded(ctx, id); n != 0 || err != nil {
+				checkStatus(running, "abandoned")
+				if n, err := recoverer.MarkAbandonedIfNeeded(ctx, id); n != 0 || err != nil {
 					t.Fatalf("repeat recovery = %d, %v; want 0, nil", n, err)
 				}
-				if _, err := recoverer.MarkInterruptedIfNeeded(ctx, "missing"); !errors.Is(err, ufo.ErrConversationNotFound) {
+				if _, err := recoverer.MarkAbandonedIfNeeded(ctx, "missing"); !errors.Is(err, ufo.ErrConversationNotFound) {
 					t.Fatalf("unknown conversation recovery = %v; want ErrConversationNotFound", err)
 				}
 			}
@@ -116,10 +116,10 @@ func TestConversationInterruption(t *testing.T) {
 	}
 }
 
-func TestInterruptionRejectsActiveTurn(t *testing.T) {
+func TestAbandonmentRejectsActiveTurn(t *testing.T) {
 	ctx := context.Background()
 	started, release := make(chan struct{}), make(chan struct{})
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithAutoInterruptOnFind().WithRunner(runnerFunc(func(context.Context, string, string) (string, error) {
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithAutoAbandonOnFind().WithRunner(runnerFunc(func(context.Context, string, string) (string, error) {
 		close(started)
 		<-release
 		return "done", nil
@@ -139,7 +139,7 @@ func TestInterruptionRejectsActiveTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-started
-	if n, err := h.(ufo.ConversationInterrupter).MarkInterruptedIfNeeded(ctx, conversation.UID()); n != 0 || !errors.Is(err, ufo.ErrConversationBusy) {
+	if n, err := h.(ufo.ConversationAbandoner).MarkAbandonedIfNeeded(ctx, conversation.UID()); n != 0 || !errors.Is(err, ufo.ErrConversationBusy) {
 		t.Errorf("manual recovery = %d, %v; want 0, ErrConversationBusy", n, err)
 	}
 	if _, err := h.FindConversation(ctx, conversation.UID()); !errors.Is(err, ufo.ErrConversationBusy) {
@@ -151,7 +151,7 @@ func TestInterruptionRejectsActiveTurn(t *testing.T) {
 	}
 }
 
-func TestInterruptionRequiresStoreSupport(t *testing.T) {
+func TestAbandonmentRequiresStoreSupport(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryStore(t)
 	builder := ufo.NewBuilder().WithStoreProvider(func(ufo.StoreArgs) (ufo.HistoryStore, func() error, error) {
@@ -162,10 +162,10 @@ func TestInterruptionRequiresStoreSupport(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close(ctx) })
-	if _, err := h.(ufo.ConversationInterrupter).MarkInterruptedIfNeeded(ctx, "any"); !errors.Is(err, ufo.ErrInterruptionUnavailable) {
-		t.Errorf("manual recovery = %v; want ErrInterruptionUnavailable", err)
+	if _, err := h.(ufo.ConversationAbandoner).MarkAbandonedIfNeeded(ctx, "any"); !errors.Is(err, ufo.ErrAbandonmentUnavailable) {
+		t.Errorf("manual recovery = %v; want ErrAbandonmentUnavailable", err)
 	}
-	if _, err := builder.WithAutoInterruptOnFind().Build(); !errors.Is(err, ufo.ErrInterruptionUnavailable) {
-		t.Errorf("auto recovery build = %v; want ErrInterruptionUnavailable", err)
+	if _, err := builder.WithAutoAbandonOnFind().Build(); !errors.Is(err, ufo.ErrAbandonmentUnavailable) {
+		t.Errorf("auto recovery build = %v; want ErrAbandonmentUnavailable", err)
 	}
 }

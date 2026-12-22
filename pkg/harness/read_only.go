@@ -20,7 +20,7 @@ func (h *readOnlyHarness) FindConversation(ctx context.Context, uid string) (Con
 	return readOnlyConversation{id: uid}, nil
 }
 
-func (h *readOnlyHarness) MarkInterruptedIfNeeded(context.Context, string) (int64, error) {
+func (h *readOnlyHarness) MarkAbandonedIfNeeded(context.Context, string) (int64, error) {
 	return 0, ErrReadOnly
 }
 

@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS turns (
     conversation_uid TEXT NOT NULL REFERENCES conversations(uid),
     input            TEXT NOT NULL,
     status           TEXT NOT NULL DEFAULT 'completed'
-        CHECK (status IN ('accepted', 'running', 'completed', 'failed', 'interrupted')),
+        CHECK (status IN ('accepted', 'running', 'completed', 'failed', 'abandoned')),
     failure          TEXT
 );
 
