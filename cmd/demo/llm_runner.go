@@ -19,11 +19,13 @@ import (
 	"unicode"
 
 	"ufo"
+	"ufo/pkg/tools"
 )
 
 const (
 	maxLlmResponseBytes = 4 << 20
 	maxLlmErrorBytes    = 16 << 10
+	maxLlmToolCalls     = 8
 )
 
 var llmHTTPClient = &http.Client{
@@ -37,6 +39,7 @@ type LlmRunner struct {
 	endpoint       string
 	apiKey         string
 	toolSerializer toolSerializer
+	toolRegistry   map[tools.ToolID]tools.Tool
 }
 
 type responseInputMessage struct {
@@ -50,62 +53,121 @@ type responseReasoning struct {
 
 var _ ufo.EventRunner = LlmRunner{}
 
+type responseRequest struct {
+	Model        string             `json:"model"`
+	Instructions string             `json:"instructions,omitempty"`
+	Input        []any              `json:"input"`
+	Reasoning    *responseReasoning `json:"reasoning,omitempty"`
+	Tools        []map[string]any   `json:"tools,omitempty"`
+	Include      []string           `json:"include,omitempty"`
+	Store        bool               `json:"store"`
+	Stream       bool               `json:"stream"`
+}
+
 func (r LlmRunner) Run(ctx context.Context, conversationID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
-	step, err := r.RunStreaming(ctx, conversationID, input, history, nil)
+	var steps []ufo.TurnStep
+	step, err := r.RunStreaming(ctx, conversationID, input, history, func(step ufo.TurnStep) error {
+		steps = append(steps, step)
+		return nil
+	})
 	if err != nil {
 		return ufo.RunResult{}, err
 	}
-	return ufo.RunResult{Steps: []ufo.TurnStep{step}}, nil
+	return ufo.RunResult{Steps: append(steps, step)}, nil
 }
 
 func (r LlmRunner) RunStreaming(ctx context.Context, conversationID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
 	return r.RunWithEvents(ctx, conversationID, input, history, save, nil)
 }
 
-func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, history []ufo.HistoryTurn, _ func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
-	if progress != nil {
-		progress.AssistantStarted()
+func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
+	model := ufo.ModelFromContext(ctx)
+	request := responseRequest{
+		Model: model.ID, Stream: true,
+		Instructions: ufo.SystemPromptFromContext(ctx).Text(),
+	}
+	if model.Effort != "" {
+		request.Reasoning = &responseReasoning{Effort: model.Effort}
+	}
+	selected, err := r.selectTools(ufo.ToolsFromContext(ctx), &request)
+	if err != nil {
+		return ufo.AssistantStep{}, err
 	}
 	var onDelta func(string)
 	if reporter, ok := progress.(ufo.AssistantTextReporter); ok {
 		onDelta = reporter.AssistantTextDelta
 	}
-	var messages []responseInputMessage
 	for _, turn := range history {
-		messages = append(messages, responseInputMessage{Role: "user", Content: turn.Input})
+		request.Input = append(request.Input, responseInputMessage{Role: "user", Content: turn.Input})
 		for _, step := range turn.Steps {
 			if reply, ok := step.(ufo.AssistantStep); ok && reply.Text != "" {
-				messages = append(messages, responseInputMessage{Role: "assistant", Content: reply.Text})
+				request.Input = append(request.Input, responseInputMessage{Role: "assistant", Content: reply.Text})
 			}
 		}
 	}
-	messages = append(messages, responseInputMessage{Role: "user", Content: input})
-	model := ufo.ModelFromContext(ctx)
-	var reasoning *responseReasoning
-	if model.Effort != "" {
-		reasoning = &responseReasoning{Effort: model.Effort}
+	request.Input = append(request.Input, responseInputMessage{Role: "user", Content: input})
+
+	seen := make(map[string]struct{})
+	for {
+		if err := ctx.Err(); err != nil {
+			return ufo.AssistantStep{}, err
+		}
+		if progress != nil {
+			progress.AssistantStarted()
+		}
+		completion, err := r.requestCompletion(ctx, request, onDelta)
+		if err != nil {
+			return ufo.AssistantStep{}, err
+		}
+		step := completion.step
+		if len(step.ToolCalls) == 0 {
+			if strings.TrimSpace(step.Text) == "" {
+				return ufo.AssistantStep{}, errors.New("LLM backend returned no assistant text")
+			}
+			return step, nil
+		}
+		if len(step.ToolCalls) > maxLlmToolCalls-len(seen) {
+			return ufo.AssistantStep{}, errors.New("LLM backend exceeded the per-turn tool call limit")
+		}
+		for _, call := range step.ToolCalls {
+			if _, ok := selected[call.Name]; !ok {
+				return ufo.AssistantStep{}, errors.New("LLM backend called a tool that was not offered")
+			}
+			if _, ok := seen[call.ID]; ok {
+				return ufo.AssistantStep{}, errors.New("LLM backend repeated a tool call ID")
+			}
+			seen[call.ID] = struct{}{}
+		}
+		if save == nil {
+			return ufo.AssistantStep{}, errors.New("LLM tool calls require a step callback")
+		}
+		if err := save(step); err != nil {
+			return ufo.AssistantStep{}, err
+		}
+		// With store:false, replay the completed items (including reasoning) before tool outputs.
+		for _, item := range completion.output {
+			request.Input = append(request.Input, item)
+		}
+		for _, call := range step.ToolCalls {
+			output, err := r.runTool(ctx, selected[call.Name], call, save, progress)
+			if err != nil {
+				return ufo.AssistantStep{}, err
+			}
+			request.Input = append(request.Input, map[string]any{
+				"type": "function_call_output", "call_id": call.ID, "output": output,
+			})
+		}
 	}
-	body, err := json.Marshal(struct {
-		Model        string                 `json:"model"`
-		Instructions string                 `json:"instructions,omitempty"`
-		Input        []responseInputMessage `json:"input"`
-		Reasoning    *responseReasoning     `json:"reasoning,omitempty"`
-		Store        bool                   `json:"store"`
-		Stream       bool                   `json:"stream"`
-	}{
-		Model:        model.ID,
-		Instructions: ufo.SystemPromptFromContext(ctx).Text(),
-		Input:        messages,
-		Reasoning:    reasoning,
-		Store:        false,
-		Stream:       true,
-	})
+}
+
+func (r LlmRunner) requestCompletion(ctx context.Context, request responseRequest, onDelta func(string)) (responseCompletion, error) {
+	body, err := json.Marshal(request)
 	if err != nil {
-		return ufo.AssistantStep{}, fmt.Errorf("encode LLM request: %w", err)
+		return responseCompletion{}, fmt.Errorf("encode LLM request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return ufo.AssistantStep{}, errors.New("could not create LLM request")
+		return responseCompletion{}, errors.New("could not create LLM request")
 	}
 	req.Header.Set("Authorization", "Bearer "+r.apiKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -113,17 +175,13 @@ func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, hi
 
 	resp, err := llmHTTPClient.Do(req)
 	if err != nil {
-		return ufo.AssistantStep{}, llmConnectionError(err)
+		return responseCompletion{}, llmConnectionError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ufo.AssistantStep{}, llmHTTPError(resp, r.apiKey)
+		return responseCompletion{}, llmHTTPError(resp, r.apiKey)
 	}
-	reply, err := readLlmReply(resp.Body, r.apiKey, onDelta)
-	if err != nil {
-		return ufo.AssistantStep{}, err
-	}
-	return ufo.AssistantStep{Text: reply}, nil
+	return readLlmCompletion(resp.Body, r.apiKey, onDelta)
 }
 
 type responseEvent struct {
@@ -137,24 +195,23 @@ type responseEvent struct {
 		Incomplete struct {
 			Reason string `json:"reason"`
 		} `json:"incomplete_details"`
-		Output []struct {
-			Type    string `json:"type"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"output"`
+		Output []json.RawMessage `json:"output"`
 	} `json:"response"`
 }
 
-func readLlmReply(body io.Reader, apiKey string, onDelta func(string)) (string, error) {
+type responseCompletion struct {
+	step   ufo.AssistantStep
+	output []json.RawMessage
+}
+
+func readLlmCompletion(body io.Reader, apiKey string, onDelta func(string)) (responseCompletion, error) {
 	limited := &io.LimitedReader{R: body, N: maxLlmResponseBytes + 1}
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(nil, maxLlmResponseBytes+1)
 	var data []string
 	for scanner.Scan() {
 		if limited.N == 0 {
-			return "", errors.New("LLM response exceeded size limit")
+			return responseCompletion{}, errors.New("LLM response exceeded size limit")
 		}
 		if line := scanner.Text(); line != "" {
 			if value, ok := strings.CutPrefix(line, "data:"); ok {
@@ -172,7 +229,7 @@ func readLlmReply(body io.Reader, apiKey string, onDelta func(string)) (string, 
 		}
 		var event responseEvent
 		if err := json.Unmarshal([]byte(payload), &event); err != nil {
-			return "", errors.New("invalid LLM response event JSON")
+			return responseCompletion{}, errors.New("invalid LLM response event JSON")
 		}
 		switch event.Type {
 		case "response.output_text.delta":
@@ -180,44 +237,68 @@ func readLlmReply(body io.Reader, apiKey string, onDelta func(string)) (string, 
 				onDelta(event.Delta)
 			}
 		case "response.completed":
-			if reply := event.reply(); strings.TrimSpace(reply) != "" {
-				return reply, nil
-			}
-			return "", errors.New("LLM backend returned no assistant text")
+			return parseResponseCompletion(event.Response.Output)
 		case "error", "response.failed", "response.incomplete":
 			for _, detail := range []string{event.Message, event.Response.Error.Message, event.Response.Incomplete.Reason} {
 				if detail := safeLlmErrorText(detail, apiKey, 400); detail != "" {
-					return "", errors.New("LLM backend did not complete the response: " + detail)
+					return responseCompletion{}, errors.New("LLM backend did not complete the response: " + detail)
 				}
 			}
-			return "", errors.New("LLM backend did not complete the response")
+			return responseCompletion{}, errors.New("LLM backend did not complete the response")
 		}
 	}
 	if limited.N == 0 {
-		return "", errors.New("LLM response exceeded size limit")
+		return responseCompletion{}, errors.New("LLM response exceeded size limit")
 	}
 	if err := scanner.Err(); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return "", llmConnectionError(err)
+			return responseCompletion{}, llmConnectionError(err)
 		}
-		return "", errors.New("could not read LLM response stream")
+		return responseCompletion{}, errors.New("could not read LLM response stream")
 	}
-	return "", errors.New("LLM response stream ended before completion")
+	return responseCompletion{}, errors.New("LLM response stream ended before completion")
 }
 
-func (event responseEvent) reply() string {
+func parseResponseCompletion(output []json.RawMessage) (responseCompletion, error) {
+	completion := responseCompletion{output: output}
 	var reply strings.Builder
-	for _, item := range event.Response.Output {
-		if item.Type != "message" {
-			continue
+	for _, raw := range output {
+		var item struct {
+			Type      string `json:"type"`
+			Status    string `json:"status"`
+			CallID    string `json:"call_id"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+			Content   []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
 		}
-		for _, part := range item.Content {
-			if part.Type == "output_text" {
-				reply.WriteString(part.Text)
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return responseCompletion{}, errors.New("invalid LLM response output item")
+		}
+		switch item.Type {
+		case "message":
+			for _, part := range item.Content {
+				if part.Type == "output_text" {
+					reply.WriteString(part.Text)
+				}
 			}
+		case "function_call":
+			if item.CallID == "" || item.Name == "" || (item.Status != "" && item.Status != "completed") {
+				return responseCompletion{}, errors.New("invalid or incomplete LLM tool call")
+			}
+			var args json.RawMessage
+			if json.Valid([]byte(item.Arguments)) {
+				args = json.RawMessage(item.Arguments)
+			}
+			completion.step.ToolCalls = append(completion.step.ToolCalls, ufo.ToolCall{
+				ID: item.CallID, Name: item.Name, Arguments: args,
+			})
 		}
 	}
-	return reply.String()
+	completion.step.Text = reply.String()
+	return completion, nil
 }
 
 func llmHTTPError(resp *http.Response, apiKey string) error {

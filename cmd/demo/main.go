@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"ufo"
+	"ufo/pkg/tools"
 )
 
 type chatState uint8
@@ -40,13 +41,17 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model), "LLM demo", "LLM", true)
+	read := tools.Read()
+	runner.toolRegistry = map[tools.ToolID]tools.Tool{read.ID: read}
+	fmt.Fprintln(out, "Host Read is enabled. Files this process can read may be sent to the model provider and saved in the transcript.")
+	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model, read), "LLM demo", "LLM", true)
 }
 
-func llmSessionOptions(model ufo.Model) ufo.SessionOptions {
+func llmSessionOptions(model ufo.Model, selection ...tools.Tool) ufo.SessionOptions {
 	return ufo.SessionOptions{
 		Model:        model,
 		SystemPrompt: ufo.NewSystemPromptBuilder().WithBase("You are a minimalistic AI-based assistant.").Build(),
+		Tools:        selection,
 	}
 }
 
