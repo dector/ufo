@@ -15,6 +15,8 @@ type HarnessBuilder interface {
 	// WithInMemoryStore selects a fresh private SQLite store for writable mode.
 	WithInMemoryStore() HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
+	// WithModelDefaults sets the default model settings for sessions. Empty fields leave the choice to the runner.
+	WithModelDefaults(model Model) HarnessBuilder
 	// WithAutoAbandonOnFind marks stale running turns when FindConversation
 	// reopens an existing writable conversation. Use only after the previous writer has stopped.
 	WithAutoAbandonOnFind() HarnessBuilder
@@ -69,6 +71,11 @@ func storeWithCleanup(store ReadOnlySQLiteStore, err error) (HistoryStore, func(
 
 func (b *builder) WithRunner(runner Runner) HarnessBuilder {
 	b.inner.WithRunner(runner)
+	return b
+}
+
+func (b *builder) WithModelDefaults(model Model) HarnessBuilder {
+	b.inner.WithModelDefaults(model)
 	return b
 }
 

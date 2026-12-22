@@ -8,6 +8,7 @@ import (
 type builder struct {
 	provider          StoreProvider
 	runner            Runner
+	modelDefaults     Model
 	readOnly          bool
 	autoAbandonOnFind bool
 }
@@ -19,6 +20,11 @@ func (b *builder) WithStoreProvider(provider StoreProvider) HarnessBuilder {
 
 func (b *builder) WithRunner(runner Runner) HarnessBuilder {
 	b.runner = runner
+	return b
+}
+
+func (b *builder) WithModelDefaults(model Model) HarnessBuilder {
+	b.modelDefaults = model
 	return b
 }
 
@@ -57,7 +63,7 @@ func (b *builder) Build() (Harness, error) {
 		return nil, rejectStore(cleanup, ErrAbandonmentUnavailable)
 	}
 	return &turnHarness{
-		store: writable, runner: b.runner, autoAbandonOnFind: b.autoAbandonOnFind,
+		store: writable, runner: b.runner, modelDefaults: b.modelDefaults, autoAbandonOnFind: b.autoAbandonOnFind,
 		busy: make(map[string]struct{}), lifecycle: lifecycle{cleanup: cleanup},
 	}, nil
 }

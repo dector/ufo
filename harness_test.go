@@ -116,7 +116,7 @@ func TestBuilderRequiresStoreAndRunner(t *testing.T) {
 
 // TestTurnLifecycle checks that callers can look up a conversation without starting work
 // and submit a turn without waiting for it. Reserving by ID through the save prevents
-// overlapping turns in one conversation without blocking unrelated conversations.
+// overlapping turns across sessions without blocking unrelated conversations.
 // Busy inputs are rejected rather than queued so callers decide whether to retry.
 // Wait reports a reply only after saving, so success means the exchange is in the store.
 func TestTurnLifecycle(t *testing.T) {
@@ -146,7 +146,12 @@ func TestTurnLifecycle(t *testing.T) {
 		}))
 
 		// Looking up a conversation does not start or save turns.
-		conversation, sameID := findConversation(t, h, "one"), findConversation(t, h, "one")
+		conversation := findConversation(t, h, "one")
+		otherSession := h.Session(ufo.SessionOptions{Model: ufo.Model{ID: "another-model"}})
+		sameID, err := otherSession.FindConversation(ctx, "one")
+		if err != nil {
+			t.Fatal(err)
+		}
 		synctest.Wait()
 		expectNoCall(t, runs, "runner call during conversation lookup")
 		expectNoCall(t, saves, "save during conversation lookup")
@@ -376,7 +381,7 @@ func newMemoryStore(t *testing.T) ufo.InMemoryStore {
 
 func findConversation(t *testing.T, h ufo.Harness, uid string) ufo.Conversation {
 	t.Helper()
-	conversation, err := h.FindConversation(context.Background(), uid)
+	conversation, err := h.Session(ufo.SessionOptions{}).FindConversation(context.Background(), uid)
 	if err != nil {
 		t.Fatalf("FindConversation(%q): %v", uid, err)
 	}
@@ -385,7 +390,7 @@ func findConversation(t *testing.T, h ufo.Harness, uid string) ufo.Conversation 
 
 func newConversation(t *testing.T, h ufo.Harness) ufo.Conversation {
 	t.Helper()
-	conversation, err := h.Conversation(context.Background())
+	conversation, err := h.Session(ufo.SessionOptions{}).Conversation(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

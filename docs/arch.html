@@ -50,6 +50,7 @@
     <p>UFO (Universal Fleet Orchestration) is a Go library for running conversation turns. Use <code>ufo.NewBuilder()</code> with a runner that produces replies and a store that records accepted turns and their outcomes.</p>
     <nav aria-label="On this page">
       <a href="#packages">Packages</a> ·
+      <a href="#sessions">Sessions</a> ·
       <a href="#lifecycle">Turn lifecycle</a> ·
       <a href="#storage">Storage</a> ·
       <a href="#limits">Current limits</a> ·
@@ -93,6 +94,17 @@
     </figure>
   </section>
 
+  <section id="sessions">
+    <h2>Harness → Session → Conversation</h2>
+    <p>The harness owns the runner, store, and turn lifecycle. Get a session with <code>h.Session(ufo.SessionOptions{})</code> to use the harness defaults. Use <code>session.Conversation(ctx)</code> to create a conversation and <code>session.FindConversation(ctx, uid)</code> to reopen one. The old harness methods are deprecated shortcuts for the default session.</p>
+    <p>Set model defaults with <code>WithModelDefaults(ufo.Model{...})</code>. A session can override <code>Provider</code>, <code>ID</code>, and <code>Effort</code> independently. Empty fields inherit from the harness; if still empty, the runner decides what to use. For example, override only reasoning effort:</p>
+    <pre><code>session := h.Session(ufo.SessionOptions{
+    Model: ufo.Model{Effort: <span class="go-string">"high"</span>},
+})</code></pre>
+    <p>In any runner method, <code>ufo.ModelFromContext(ctx)</code> returns the resolved settings for that turn. The runner interprets them; the harness does not choose a backend or persist model settings.</p>
+    <p>Session settings are fixed. To change them, create another session and reopen the same conversation UID. Both handles see the same saved history, but each uses its own session's settings for new turns. The harness allows only one active turn per conversation across all its sessions; it does not assign a writer session.</p>
+  </section>
+
   <section id="lifecycle">
     <h2>Turn lifecycle</h2>
     <figure>
@@ -132,7 +144,7 @@
     </figure>
     <h3>What the built harness does</h3>
     <ul>
-      <li><code>h.Conversation(ctx)</code> creates an empty conversation. Keep <code>conversation.UID()</code> to reopen it with <code>h.FindConversation(ctx, uid)</code>. Lookup finds conversations even if they have no turns and returns <code>ufo.ErrConversationNotFound</code> for an unknown UID. It does not modify the store unless you opt in to <a href="#crash-recovery">crash recovery on lookup</a>.</li>
+      <li><code>session.Conversation(ctx)</code> creates an empty conversation. Keep <code>conversation.UID()</code> to reopen it with <code>session.FindConversation(ctx, uid)</code>. Lookup finds conversations even if they have no turns and returns <code>ufo.ErrConversationNotFound</code> for an unknown UID. It does not modify the store unless you opt in to <a href="#crash-recovery">crash recovery on lookup</a>.</li>
       <li><code>TrySubmit</code> reserves the conversation and calls <code>Store.AcceptTurn</code> before starting background work. <code>SubmitResult.Turn()</code> and <code>SubmitResult.LiveTurn()</code> return handles to the same turn with the same stable <code>UID()</code>. If the conversation is busy in this harness, the input is neither queued nor saved, and both methods return <code>ufo.ErrConversationBusy</code>.</li>
       <li>The harness reads only completed history and passes it to the runner separately from the current input. It calls <code>Store.StartTurn</code> before invoking the runner. If either step fails, the runner is not called.</li>
       <li><code>Runner.Run</code> returns all steps at once. With a <code>PartsStore</code> and a <code>StreamingRunner</code>, the runner instead passes each step to a save callback and returns the final reply separately. The harness does not execute tools. <code>Store.CompleteTurn</code> saves the remaining steps and the completed state in one transaction. If a turn fails, the harness tries to record the failure with <code>Store.FailTurn</code>; already committed steps remain stored.</li>
@@ -187,14 +199,14 @@
     <h2>Conversation storage</h2>
     <p>Choose <code>WithSQLiteStore(path)</code> for a file-backed database or <code>WithInMemoryStore()</code> for a fresh private database. The last store option wins, and <code>Build()</code> opens it. Keep the database file and conversation UID to read completed history or submit a new turn after restarting. The in-memory store loses its contents when closed.</p>
     <p><code>WithStoreProvider(fn)</code> lets you supply a custom store. The builder passes its final mode in <code>StoreArgs.ReadOnly</code>. The provider must honor that mode and can return a cleanup function for resources it opened. Custom stores can opt in to lookup by implementing <code>ufo.ConversationLookupStore</code>; otherwise <code>FindConversation</code> returns <code>ufo.ErrConversationLookupUnavailable</code>. The standalone SQLite constructors remain available for callers that manage stores directly.</p>
-    <p>Use <code>ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().Build()</code> to observe an existing database without creating or migrating it. A read-only harness needs no runner, does not recover work, and rejects conversation creation and turn submission with <code>ErrReadOnly</code>. SQLite supports <code>FindConversation</code> in both modes. Both modes also expose completed transcripts through <code>Harness.History(ctx, conversationUID)</code>. A fresh <code>WithInMemoryStore()</code> cannot be built in read-only mode.</p>
+    <p>Use <code>ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().Build()</code> to observe an existing database without creating or migrating it. A read-only harness needs no runner, does not recover work, and rejects conversation creation and turn submission with <code>ErrReadOnly</code>. SQLite supports <code>Session.FindConversation</code> in both modes. Both modes also expose completed transcripts through <code>Harness.History(ctx, conversationUID)</code>. A fresh <code>WithInMemoryStore()</code> cannot be built in read-only mode.</p>
     <p>Call <code>Harness.Close(ctx)</code> at shutdown. It stops new store operations, waits for accepted turns and in-progress store calls, and runs provider cleanup once. Canceling the context stops waiting, not shutdown or the accepted work. Call <code>Close</code> again to wait for the result.</p>
     <p>SQLite stores conversations in <code>conversations</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Conversation and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. UFO does not version or migrate the SQLite schema. If a database was created with an incompatible schema, use a new file. Both store variants track the same states, but only the file-backed store preserves them across process exits.</p>
     <h3 id="crash-recovery">Reopen a conversation after a crash</h3>
     <p>Use the same file-backed SQLite store and the saved conversation UID. Make sure the previous writer has stopped before marking turns abandoned. UFO does not enforce exclusive writer ownership across processes.</p>
     <ul>
-      <li><strong>Manual:</strong> On a writable harness, use <code>h.(ufo.ConversationAbandoner).MarkAbandonedIfNeeded(ctx, uid)</code> to mark stale running turns and get the number changed. Then use <code>h.FindConversation(ctx, uid)</code> to reopen the conversation.</li>
-      <li><strong>On lookup:</strong> Add <code>WithAutoAbandonOnFind()</code> to the builder. Then <code>FindConversation</code> marks stale running turns in the requested conversation before returning it. Building the harness alone does not mark any turns.</li>
+      <li><strong>Manual:</strong> On a writable harness, use <code>h.(ufo.ConversationAbandoner).MarkAbandonedIfNeeded(ctx, uid)</code> to mark stale running turns and get the number changed. Then use <code>session.FindConversation(ctx, uid)</code> to reopen the conversation.</li>
+      <li><strong>On lookup:</strong> Add <code>WithAutoAbandonOnFind()</code> to the builder. Then <code>Session.FindConversation</code> marks stale running turns in the requested conversation before returning it. Building the harness alone does not mark any turns.</li>
     </ul>
     <p>Both paths change only <code>running</code> turns to <code>abandoned</code>: the previous writer stopped without recording a final outcome. They preserve saved parts, leave <code>accepted</code> turns unchanged, and never replay work. If the conversation has an active turn in the current harness, recovery returns <code>ErrConversationBusy</code>. New turns use completed history, not partial output. Read-only harnesses never mark turns. Custom stores need <code>ufo.AbandonmentStore</code> to support marking.</p>
   </section>
@@ -221,7 +233,7 @@
 API_KEY=replace-me
 MODEL=replace-me
 REASONING=medium</code></pre>
-    <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. <code>REASONING</code> is optional and is sent as <code>reasoning.effort</code> when set.</p>
+    <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. The demo sets <code>MODEL</code> and optional <code>REASONING</code> on its session, not as harness defaults. The runner sends them as <code>model</code> and, when set, <code>reasoning.effort</code>.</p>
     <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The demo's <code>LlmRunner</code> sends the user and assistant messages from completed turns in that thread, followed by the new message. On an interactive terminal, it previews text as the backend sends it, then replaces the preview with the saved reply. Redirected output contains only the final reply and lifecycle messages. Press Ctrl+C during an active turn to request cancellation and return to the same thread once it finishes. The demo doesn't run tools in real mode. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
     <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the conversation’s history.</p>
@@ -247,7 +259,8 @@ REASONING=medium</code></pre>
     }
     <span class="go-keyword">defer</span> h.Close(ctx)
 
-    conversation, err := h.Conversation(ctx)
+    session := h.Session(ufo.SessionOptions{})
+    conversation, err := session.Conversation(ctx)
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
@@ -305,7 +318,7 @@ REASONING=medium</code></pre>
     },
 }, nil</code></pre>
     <h3>Build and use a harness from your own code</h3>
-    <p>This example uses a file-backed store and an echo runner. Create a new conversation with <code>h.Conversation(ctx)</code> and keep its UID. Pass that UID to <code>ask</code> to use the same conversation, even after reopening the database. Reuse one writable harness across requests to enforce one active turn per conversation, and call <code>h.Close(ctx)</code> at shutdown.</p>
+    <p>This example uses a file-backed store and an echo runner. Get a session from the harness, create a conversation with <code>session.Conversation(ctx)</code>, and keep its UID. Pass a session and that UID to <code>ask</code> to use the same conversation, even after reopening the database. Reuse one writable harness across requests to enforce one active turn per conversation, and call <code>h.Close(ctx)</code> at shutdown.</p>
     <pre><code><span class="go-keyword">package</span> example
 
 <span class="go-keyword">import</span> (
@@ -324,8 +337,8 @@ REASONING=medium</code></pre>
     <span class="go-keyword">return</span> ufo.NewBuilder().WithSQLiteStore(path).WithRunner(echoRunner{}).Build()
 }
 
-<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, h ufo.Harness, conversationUID, text string) (string, error) {
-    conversation, err := h.FindConversation(submitCtx, conversationUID)
+<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, session ufo.Session, conversationUID, text string) (string, error) {
+    conversation, err := session.FindConversation(submitCtx, conversationUID)
     <span class="go-keyword">if</span> err != <span class="go-keyword">nil</span> {
         <span class="go-keyword">return</span> <span class="go-string">""</span>, err
     }

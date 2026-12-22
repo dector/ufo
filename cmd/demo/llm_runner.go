@@ -34,10 +34,8 @@ var llmHTTPClient = &http.Client{
 }
 
 type LlmRunner struct {
-	endpoint  string
-	apiKey    string
-	model     string
-	reasoning string
+	endpoint string
+	apiKey   string
 }
 
 type responseInputMessage struct {
@@ -81,9 +79,10 @@ func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, hi
 		}
 	}
 	messages = append(messages, responseInputMessage{Role: "user", Content: input})
+	model := ufo.ModelFromContext(ctx)
 	var reasoning *responseReasoning
-	if r.reasoning != "" {
-		reasoning = &responseReasoning{Effort: r.reasoning}
+	if model.Effort != "" {
+		reasoning = &responseReasoning{Effort: model.Effort}
 	}
 	body, err := json.Marshal(struct {
 		Model     string                 `json:"model"`
@@ -91,7 +90,7 @@ func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, hi
 		Reasoning *responseReasoning     `json:"reasoning,omitempty"`
 		Store     bool                   `json:"store"`
 		Stream    bool                   `json:"stream"`
-	}{Model: r.model, Input: messages, Reasoning: reasoning, Store: false, Stream: true})
+	}{Model: model.ID, Input: messages, Reasoning: reasoning, Store: false, Stream: true})
 	if err != nil {
 		return ufo.AssistantStep{}, fmt.Errorf("encode LLM request: %w", err)
 	}
@@ -306,20 +305,21 @@ func llmConnectionError(err error) error {
 	}
 }
 
-func loadLlmRunner(path string) (LlmRunner, error) {
+func loadLlmRunner(path string) (LlmRunner, ufo.Model, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return LlmRunner{}, err
+		return LlmRunner{}, ufo.Model{}, err
 	}
 	defer file.Close()
 
 	var runner LlmRunner
+	var model ufo.Model
 	var baseURL string
 	fields := map[string]*string{
 		"OPENAPI_URL": &baseURL,
 		"API_KEY":     &runner.apiKey,
-		"MODEL":       &runner.model,
-		"REASONING":   &runner.reasoning,
+		"MODEL":       &model.ID,
+		"REASONING":   &model.Effort,
 	}
 
 	// Accept literal KEY=value pairs, with optional surrounding quotes.
@@ -332,7 +332,7 @@ func loadLlmRunner(path string) (LlmRunner, error) {
 		key, value, ok := strings.Cut(text, "=")
 		key = strings.TrimSpace(key)
 		if !ok || key == "" {
-			return LlmRunner{}, fmt.Errorf("%s:%d: expected KEY=value", path, line)
+			return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s:%d: expected KEY=value", path, line)
 		}
 		field, known := fields[key]
 		if !known {
@@ -341,24 +341,24 @@ func loadLlmRunner(path string) (LlmRunner, error) {
 		value = strings.TrimSpace(value)
 		if value != "" && (value[0] == '\'' || value[0] == '"') {
 			if len(value) < 2 || value[len(value)-1] != value[0] {
-				return LlmRunner{}, fmt.Errorf("%s:%d: unclosed quoted value", path, line)
+				return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s:%d: unclosed quoted value", path, line)
 			}
 			value = value[1 : len(value)-1]
 		}
 		*field = value
 	}
 	if err := scanner.Err(); err != nil {
-		return LlmRunner{}, fmt.Errorf("read %s: %w", path, err)
+		return LlmRunner{}, ufo.Model{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	for _, key := range []string{"OPENAPI_URL", "API_KEY", "MODEL"} {
 		if *fields[key] == "" {
-			return LlmRunner{}, fmt.Errorf("%s: %s is required", path, key)
+			return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s: %s is required", path, key)
 		}
 	}
 	base, err := url.Parse(baseURL)
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" || base.User != nil || base.Fragment != "" {
-		return LlmRunner{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
+		return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
 	}
 	runner.endpoint = base.JoinPath("responses").String()
-	return runner, nil
+	return runner, model, nil
 }

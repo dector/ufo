@@ -75,7 +75,7 @@ func TestConversationAbandonment(t *testing.T) {
 				}
 			}
 			checkStatus(running, "running") // Build alone never marks turns.
-			conversation, err := h.FindConversation(ctx, id)
+			conversation, err := h.Session(ufo.SessionOptions{}).FindConversation(ctx, id)
 			if err != nil || conversation.UID() != id {
 				t.Fatalf("FindConversation: %v, %v", conversation, err)
 			}
@@ -130,7 +130,8 @@ func TestAbandonmentRejectsActiveTurn(t *testing.T) {
 	t.Cleanup(func() { _ = h.Close(ctx) })
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	conversation, err := h.Conversation(ctx)
+	session := h.Session(ufo.SessionOptions{})
+	conversation, err := session.Conversation(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestAbandonmentRejectsActiveTurn(t *testing.T) {
 	if n, err := h.(ufo.ConversationAbandoner).MarkAbandonedIfNeeded(ctx, conversation.UID()); n != 0 || !errors.Is(err, ufo.ErrConversationBusy) {
 		t.Errorf("manual recovery = %d, %v; want 0, ErrConversationBusy", n, err)
 	}
-	if _, err := h.FindConversation(ctx, conversation.UID()); !errors.Is(err, ufo.ErrConversationBusy) {
+	if _, err := session.FindConversation(ctx, conversation.UID()); !errors.Is(err, ufo.ErrConversationBusy) {
 		t.Errorf("auto recovery = %v; want ErrConversationBusy", err)
 	}
 	unblock()

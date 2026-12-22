@@ -24,6 +24,9 @@ type fakeHarness struct {
 
 func (h *fakeHarness) IsReadOnly() bool { return false }
 
+// The fake has no runner, so session model settings do not affect its replies.
+func (h *fakeHarness) Session(ufo.SessionOptions) ufo.Session { return h }
+
 func (h *fakeHarness) Close(context.Context) error {
 	h.closed.Store(true)
 	return nil

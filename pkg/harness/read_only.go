@@ -9,11 +9,28 @@ type readOnlyHarness struct {
 
 func (h *readOnlyHarness) IsReadOnly() bool { return true }
 
-func (h *readOnlyHarness) Conversation(context.Context) (Conversation, error) {
-	return nil, ErrReadOnly
+func (h *readOnlyHarness) Session(SessionOptions) Session {
+	return readOnlySession{harness: h}
+}
+
+func (h *readOnlyHarness) Conversation(ctx context.Context) (Conversation, error) {
+	return h.Session(SessionOptions{}).Conversation(ctx)
 }
 
 func (h *readOnlyHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
+	return h.Session(SessionOptions{}).FindConversation(ctx, uid)
+}
+
+type readOnlySession struct {
+	harness *readOnlyHarness
+}
+
+func (s readOnlySession) Conversation(context.Context) (Conversation, error) {
+	return nil, ErrReadOnly
+}
+
+func (s readOnlySession) FindConversation(ctx context.Context, uid string) (Conversation, error) {
+	h := s.harness
 	if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
 		return nil, err
 	}

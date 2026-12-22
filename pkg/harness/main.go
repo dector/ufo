@@ -31,19 +31,22 @@ var ErrReadOnly = errors.New("ufo: harness is read-only")
 // ErrHarnessClosed indicates that the harness has started shutting down.
 var ErrHarnessClosed = errors.New("ufo: harness is closed")
 
-// Harness provides handles to conversations by ID.
+// Harness owns the store and runner shared by its sessions.
 // Callers must ensure that only one writable harness uses a given store at a time.
 // UFO does not enforce exclusive ownership, even across processes.
 type Harness interface {
 	HistoryStore
 	// IsReadOnly reports the configured mode, not store health or writer ownership.
 	IsReadOnly() bool
-	// Conversation creates an empty conversation with a newly allocated UID.
-	// A read-only harness returns ErrReadOnly.
+	// Session creates a session with fixed settings. Empty model fields inherit the harness defaults.
+	Session(options SessionOptions) Session
+	// Conversation creates a conversation using the harness defaults.
+	//
+	// Deprecated: use Session(SessionOptions{}).Conversation instead.
 	Conversation(ctx context.Context) (Conversation, error)
-	// FindConversation returns a handle to an existing conversation, even if it has no turns.
-	// It returns ErrConversationNotFound for unknown UIDs or
-	// ErrConversationLookupUnavailable if the store does not support lookup.
+	// FindConversation looks up a conversation using the harness defaults.
+	//
+	// Deprecated: use Session(SessionOptions{}).FindConversation instead.
 	FindConversation(ctx context.Context, uid string) (Conversation, error)
 	// Close stops new store operations, drains accepted turns and active store calls,
 	// then runs provider cleanup. Canceling ctx only stops waiting for shutdown.
@@ -200,6 +203,8 @@ type StoreProvider func(args StoreArgs) (store HistoryStore, cleanup func() erro
 type HarnessBuilder interface {
 	WithStoreProvider(provider StoreProvider) HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
+	// WithModelDefaults sets the default model settings for sessions. Empty fields leave the choice to the runner.
+	WithModelDefaults(model Model) HarnessBuilder
 	// WithAutoAbandonOnFind makes FindConversation mark stale running turns
 	// when reopening an existing writable conversation. The caller must ensure
 	// the previous writer has stopped. The option has no effect in read-only mode.
@@ -217,7 +222,8 @@ func NewBuilder() HarnessBuilder {
 
 // Runner produces replies. Calls for different conversations may run concurrently.
 // The context retains submission values, but not its cancellation or deadline.
-// Explicit turn cancellation cancels this context.
+// Explicit turn cancellation cancels this context. Use ModelFromContext to read
+// the effective model settings for a turn, including in streaming and event runners.
 type Runner interface {
 	// Run receives the current input separately from the conversation's prior saved turns.
 	Run(ctx context.Context, conversationID, input string, history []HistoryTurn) (RunResult, error)

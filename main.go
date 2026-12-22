@@ -1,12 +1,17 @@
 package ufo
 
 import (
+	"context"
+
 	"ufo/pkg/harness"
 	"ufo/pkg/harness/sqlite"
 )
 
 type (
 	Harness               = harness.Harness
+	Session               = harness.Session
+	SessionOptions        = harness.SessionOptions
+	Model                 = harness.Model
 	HistoryStore          = harness.HistoryStore
 	ReadOnlySQLiteStore   = sqlite.ReadOnlyStore
 	Conversation          = harness.Conversation
@@ -71,6 +76,12 @@ var (
 	ErrConversationLookupUnavailable = harness.ErrConversationLookupUnavailable
 	ErrAbandonmentUnavailable        = harness.ErrAbandonmentUnavailable
 )
+
+// ModelFromContext returns the resolved session model from a runner context.
+// It returns the zero Model if the context has no model settings.
+func ModelFromContext(ctx context.Context) Model {
+	return harness.ModelFromContext(ctx)
+}
 
 // NewReadOnlySQLiteStore opens an existing database without initializing the schema.
 func NewReadOnlySQLiteStore(path string) (ReadOnlySQLiteStore, error) {

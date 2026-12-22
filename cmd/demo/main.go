@@ -36,23 +36,24 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if !real {
 		return runChat(ctx, in, out)
 	}
-	runner, err := loadLlmRunner(".env.local")
+	runner, model, err := loadLlmRunner(".env.local")
 	if err != nil {
 		return err
 	}
-	return runChatWithRunner(ctx, in, out, runner, "LLM demo", "LLM", true)
+	return runChatWithRunner(ctx, in, out, runner, ufo.SessionOptions{Model: model}, "LLM demo", "LLM", true)
 }
 
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
-	return runChatWithRunner(ctx, in, out, echoRunner{}, "Shuffled echo demo", "Echo", false)
+	return runChatWithRunner(ctx, in, out, echoRunner{}, ufo.SessionOptions{}, "Shuffled echo demo", "Echo", false)
 }
 
-func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, title, replyLabel string, real bool) error {
+func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, options ufo.SessionOptions, title, replyLabel string, real bool) error {
 	harness, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
 	if err != nil {
 		return err
 	}
 	defer harness.Close(context.WithoutCancel(ctx))
+	session := harness.Session(options)
 
 	scanner := bufio.NewScanner(in)
 	state := noConversation
@@ -87,7 +88,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		switch command := strings.TrimSpace(input); {
 		case command == "":
 		case state == noConversation && command == "/new":
-			created, err := harness.Conversation(ctx)
+			created, err := session.Conversation(ctx)
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue
