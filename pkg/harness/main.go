@@ -70,9 +70,25 @@ type Store interface {
 	AppendTurn(ctx context.Context, sessionID string, turn CompletedTurn) error
 }
 
+// ToolCall describes a tool invocation within a turn.
+type ToolCall struct {
+	Name   string
+	Status string
+}
+
+// HistoryTurn is a saved exchange returned when reading session history.
+type HistoryTurn struct {
+	Input     string
+	Reply     string
+	ToolCalls []ToolCall
+}
+
 // InMemoryStore is the contract for an in-memory store.
 type InMemoryStore interface {
 	Store
+	// History returns a snapshot of saved turns in the order they were stored.
+	// ToolCalls is empty because tool capture is not supported yet.
+	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
 }
 
 // NewInMemoryStore creates an empty store that is lost when the process exits.

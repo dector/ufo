@@ -10,6 +10,8 @@ type (
 	HarnessBuilder = harness.HarnessBuilder
 	Runner         = harness.Runner
 	CompletedTurn  = harness.CompletedTurn
+	HistoryTurn    = harness.HistoryTurn
+	ToolCall       = harness.ToolCall
 	Store          = harness.Store
 	InMemoryStore  = harness.InMemoryStore
 )
