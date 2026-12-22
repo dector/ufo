@@ -35,7 +35,6 @@ var ErrHarnessClosed = errors.New("ufo: harness is closed")
 // Callers must ensure that only one writable harness uses a given store at a time.
 // UFO does not enforce exclusive ownership, even across processes.
 type Harness interface {
-	HistoryStore
 	// IsReadOnly reports the configured mode, not store health or writer ownership.
 	IsReadOnly() bool
 	// Session creates a session with fixed settings. Empty model fields inherit the harness defaults.
@@ -59,10 +58,23 @@ type ConversationAbandoner interface {
 // Conversation is a handle to one conversation.
 type Conversation interface {
 	UID() string
+	DefaultThread() Thread
+}
+
+// Thread is a path through a conversation's transcript tree.
+type Thread interface {
+	UID() string
+	// History returns completed turns along this thread's path.
+	History(ctx context.Context) ([]HistoryTurn, error)
+	// SystemMessages returns the system messages along this thread's path, in order.
+	SystemMessages(ctx context.Context) ([]SystemMessage, error)
+	// SetSystemPrompt appends a replacement base prompt, including an empty one.
+	// It returns ErrConversationBusy if a turn is in progress, or ErrReadOnly.
+	SetSystemPrompt(ctx context.Context, prompt SystemPrompt) error
 	// TrySubmit reserves the conversation and stores the input before accepting the turn.
 	// It does not wait for the runner. The conversation stays busy through finalization.
 	// If the same ID is already busy in this harness, TrySubmit rejects the input
-	// without saving or queuing it. A read-only conversation rejects with ErrReadOnly.
+	// without saving or queuing it. A read-only thread rejects with ErrReadOnly.
 	// The context controls submission only. Accepted turns survive process exit
 	// with a file-backed SQLite store, but are not automatically recovered.
 	TrySubmit(ctx context.Context, text string) SubmitResult
@@ -214,10 +226,11 @@ func NewBuilder() HarnessBuilder {
 
 // Runner produces replies. Calls for different conversations may run concurrently.
 // The context retains submission values, but not its cancellation or deadline.
-// Explicit turn cancellation cancels this context. Use ModelFromContext to read
-// the effective model settings for a turn, including in streaming and event runners.
+// Explicit turn cancellation cancels this context. Use ModelFromContext and
+// SystemPromptFromContext to read the effective model and system prompt for a
+// turn, including in streaming and event runners.
 type Runner interface {
-	// Run receives the current input separately from the conversation's prior saved turns.
+	// Run receives the current input separately from the thread's prior saved turns.
 	Run(ctx context.Context, conversationID, input string, history []HistoryTurn) (RunResult, error)
 }
 
@@ -270,18 +283,22 @@ type CompletedTurn struct {
 	Steps []TurnStep
 }
 
-// HistoryStore reads completed conversation history without modifying the store.
+// HistoryStore reads thread transcripts without modifying the store.
 type HistoryStore interface {
-	// History returns a snapshot of the conversation's completed turns in storage order.
-	// A conversation with no completed turns returns an empty history without an error.
-	History(ctx context.Context, conversationID string) ([]HistoryTurn, error)
+	History(ctx context.Context, threadUID string) ([]HistoryTurn, error)
+	SystemMessages(ctx context.Context, threadUID string) ([]SystemMessage, error)
 }
 
 // ConversationLookupStore is an optional capability for writable and read-only stores.
-// Implementations must support concurrent calls.
 type ConversationLookupStore interface {
-	// ConversationExists reports whether uid identifies a stored conversation.
-	ConversationExists(ctx context.Context, uid string) (bool, error)
+	// DefaultThreadUID returns ErrConversationNotFound for an unknown conversation.
+	DefaultThreadUID(ctx context.Context, conversationUID string) (string, error)
+}
+
+// ConversationIDs identifies a new conversation and its initial thread.
+type ConversationIDs struct {
+	ConversationUID string
+	ThreadUID       string
 }
 
 // AbandonmentStore is an optional Store capability for crash recovery.
@@ -295,9 +312,12 @@ type AbandonmentStore interface {
 // Store records turn acceptance and outcomes. Implementations must support concurrent calls.
 type Store interface {
 	HistoryStore
-	CreateConversation(ctx context.Context) (uid string, err error)
-	// AcceptTurn records the input for an existing conversation and allocates a stable turn UID.
-	AcceptTurn(ctx context.Context, conversationUID, input string) (uid string, err error)
+	// CreateConversation saves the conversation, its initial system message, and its default thread atomically.
+	CreateConversation(ctx context.Context, prompt SystemPrompt) (ConversationIDs, error)
+	// SetSystemPrompt appends a system message to the thread.
+	SetSystemPrompt(ctx context.Context, threadUID string, prompt SystemPrompt) error
+	// AcceptTurn records the input for an existing thread and allocates a stable turn UID.
+	AcceptTurn(ctx context.Context, threadUID, input string) (uid string, err error)
 	// StartTurn marks an accepted turn as running before execution.
 	StartTurn(ctx context.Context, turnUID string) error
 	// CompleteTurn appends the remaining steps and marks a running turn completed atomically.
@@ -305,7 +325,7 @@ type Store interface {
 	// FailTurn records why an accepted or running turn failed.
 	FailTurn(ctx context.Context, turnUID, reason string) error
 	// AppendTurn saves an already completed turn without running it.
-	AppendTurn(ctx context.Context, conversationUID string, turn CompletedTurn) error
+	AppendTurn(ctx context.Context, threadUID string, turn CompletedTurn) error
 }
 
 // PartsStore is an optional Store that supports incremental transcript writes and reads.

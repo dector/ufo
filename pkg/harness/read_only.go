@@ -17,36 +17,33 @@ type readOnlySession struct {
 	harness *readOnlyHarness
 }
 
-func (s readOnlySession) Conversation(context.Context) (Conversation, error) {
-	return nil, ErrReadOnly
+func (s readOnlySession) ConversationBuilder() ConversationBuilder {
+	return conversationBuilder{build: func(context.Context, SystemPrompt) (Conversation, error) {
+		return nil, ErrReadOnly
+	}}
 }
 
 func (s readOnlySession) FindConversation(ctx context.Context, uid string) (Conversation, error) {
 	h := s.harness
-	if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
+	if err := h.begin(); err != nil {
 		return nil, err
 	}
-	return readOnlyConversation{id: uid}, nil
+	defer h.end()
+	thread, err := findDefaultThread(ctx, h.store, uid)
+	if err != nil {
+		return nil, err
+	}
+	return conversation{id: uid, thread: readOnlyThread{threadReader{thread, &h.lifecycle, h.store}}}, nil
 }
 
 func (h *readOnlyHarness) MarkAbandonedIfNeeded(context.Context, string) (int64, error) {
 	return 0, ErrReadOnly
 }
 
-func (h *readOnlyHarness) History(ctx context.Context, conversationID string) ([]HistoryTurn, error) {
-	if err := h.begin(); err != nil {
-		return nil, err
-	}
-	defer h.end()
-	return h.store.History(ctx, conversationID)
-}
+type readOnlyThread struct{ threadReader }
 
-type readOnlyConversation struct {
-	id string
-}
+func (s readOnlyThread) SetSystemPrompt(context.Context, SystemPrompt) error { return ErrReadOnly }
 
-func (s readOnlyConversation) UID() string { return s.id }
-
-func (s readOnlyConversation) TrySubmit(context.Context, string) SubmitResult {
+func (s readOnlyThread) TrySubmit(context.Context, string) SubmitResult {
 	return submission{err: ErrReadOnly}
 }

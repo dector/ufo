@@ -11,10 +11,16 @@ type (
 	Harness               = harness.Harness
 	Session               = harness.Session
 	SessionOptions        = harness.SessionOptions
+	ConversationBuilder   = harness.ConversationBuilder
+	SystemPrompt          = harness.SystemPrompt
+	SystemPromptBuilder   = harness.SystemPromptBuilder
 	Model                 = harness.Model
 	HistoryStore          = harness.HistoryStore
 	ReadOnlySQLiteStore   = sqlite.ReadOnlyStore
 	Conversation          = harness.Conversation
+	ConversationIDs       = harness.ConversationIDs
+	Thread                = harness.Thread
+	SystemMessage         = harness.SystemMessage
 	SubmitResult          = harness.SubmitResult
 	Turn                  = harness.Turn
 	CancelableTurn        = harness.CancelableTurn
@@ -81,6 +87,19 @@ var (
 // It returns the zero Model if the context has no model settings.
 func ModelFromContext(ctx context.Context) Model {
 	return harness.ModelFromContext(ctx)
+}
+
+// NewSystemPromptBuilder creates a builder for conversation system instructions.
+func NewSystemPromptBuilder() SystemPromptBuilder { return harness.NewSystemPromptBuilder() }
+
+// SystemPromptFromContext returns the resolved conversation system prompt from a runner context.
+func SystemPromptFromContext(ctx context.Context) SystemPrompt {
+	return harness.SystemPromptFromContext(ctx)
+}
+
+// SystemMessagesFromContext returns the ordered system messages preceding a runner turn.
+func SystemMessagesFromContext(ctx context.Context) []SystemMessage {
+	return harness.SystemMessagesFromContext(ctx)
 }
 
 // NewReadOnlySQLiteStore opens an existing database without initializing the schema.

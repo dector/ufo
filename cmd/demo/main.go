@@ -40,7 +40,14 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	return runChatWithRunner(ctx, in, out, runner, ufo.SessionOptions{Model: model}, "LLM demo", "LLM", true)
+	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model), "LLM demo", "LLM", true)
+}
+
+func llmSessionOptions(model ufo.Model) ufo.SessionOptions {
+	return ufo.SessionOptions{
+		Model:        model,
+		SystemPrompt: ufo.NewSystemPromptBuilder().WithBase("You are a minimalistic AI-based assistant.").Build(),
+	}
 }
 
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -58,7 +65,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 	scanner := bufio.NewScanner(in)
 	state := noConversation
 	var conversationID string
-	var conversation ufo.Conversation
+	var thread ufo.Thread
 	var pending ufo.LiveTurn
 
 	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, Ctrl+C to cancel an active turn, or Ctrl+D to exit.\n", title)
@@ -67,7 +74,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		case noConversation:
 			fmt.Fprint(out, "[/new] > ")
 		case conversationReady:
-			fmt.Fprintf(out, "[%s] > ", conversationID)
+			fmt.Fprintf(out, "[%s] > ", thread.UID())
 		case turnRunning:
 			err := showTurn(ctx, out, pending, replyLabel, real)
 			if err == ufo.ErrTurnCanceled {
@@ -88,22 +95,22 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		switch command := strings.TrimSpace(input); {
 		case command == "":
 		case state == noConversation && command == "/new":
-			created, err := session.Conversation(ctx)
+			created, err := session.ConversationBuilder().Build(ctx)
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue
 			}
-			conversation = created
-			conversationID = conversation.UID()
+			thread = created.DefaultThread()
+			conversationID = created.UID()
 			state = conversationReady
-			fmt.Fprintf(out, "Opened %s. Send a message or use /close.\n", conversationID)
+			fmt.Fprintf(out, "Opened thread %s. Send a message or use /close.\n", thread.UID())
 		case state == conversationReady && command == "/export":
-			if err := exportConversation(ctx, out, harness, conversationID); err != nil {
+			if err := exportConversation(ctx, out, thread, conversationID); err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
 		case state == conversationReady && command == "/close":
-			fmt.Fprintf(out, "Closed %s.\n", conversationID)
-			conversation = nil
+			fmt.Fprintf(out, "Closed %s.\n", thread.UID())
+			thread = nil
 			state = noConversation
 		case state == noConversation:
 			fmt.Fprintln(out, "No open thread. Use /new first.")
@@ -112,7 +119,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		case strings.HasPrefix(command, "/"):
 			fmt.Fprintln(out, "Unknown command. Use /export to print completed turns or /close to end this thread.")
 		default:
-			turn, err := conversation.TrySubmit(ctx, input).LiveTurn()
+			turn, err := thread.TrySubmit(ctx, input).LiveTurn()
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue

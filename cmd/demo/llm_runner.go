@@ -85,12 +85,20 @@ func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, hi
 		reasoning = &responseReasoning{Effort: model.Effort}
 	}
 	body, err := json.Marshal(struct {
-		Model     string                 `json:"model"`
-		Input     []responseInputMessage `json:"input"`
-		Reasoning *responseReasoning     `json:"reasoning,omitempty"`
-		Store     bool                   `json:"store"`
-		Stream    bool                   `json:"stream"`
-	}{Model: model.ID, Input: messages, Reasoning: reasoning, Store: false, Stream: true})
+		Model        string                 `json:"model"`
+		Instructions string                 `json:"instructions,omitempty"`
+		Input        []responseInputMessage `json:"input"`
+		Reasoning    *responseReasoning     `json:"reasoning,omitempty"`
+		Store        bool                   `json:"store"`
+		Stream       bool                   `json:"stream"`
+	}{
+		Model:        model.ID,
+		Instructions: ufo.SystemPromptFromContext(ctx).Text(),
+		Input:        messages,
+		Reasoning:    reasoning,
+		Store:        false,
+		Stream:       true,
+	})
 	if err != nil {
 		return ufo.AssistantStep{}, fmt.Errorf("encode LLM request: %w", err)
 	}

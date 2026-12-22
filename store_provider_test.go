@@ -73,14 +73,14 @@ func TestHarnessCloseDrainsAcceptedTurnBeforeCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 		conversation := newConversation(t, h)
-		turn := acceptedTurn(t, conversation.TrySubmit(ctx, "accepted"))
+		turn := acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "accepted"))
 
 		closeCtx, cancel := context.WithCancel(ctx)
 		cancel()
 		if err := h.Close(closeCtx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Close(canceled) = %v, want context.Canceled", err)
 		}
-		if _, err := conversation.TrySubmit(ctx, "new").Turn(); !errors.Is(err, ufo.ErrHarnessClosed) {
+		if _, err := conversation.DefaultThread().TrySubmit(ctx, "new").Turn(); !errors.Is(err, ufo.ErrHarnessClosed) {
 			t.Fatalf("TrySubmit after Close = %v, want ErrHarnessClosed", err)
 		}
 		synctest.Wait()

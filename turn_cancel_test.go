@@ -63,7 +63,7 @@ func TestCancelTurnWaitsForRunnerAndFinalization(t *testing.T) {
 			return "discard this reply", nil
 		})
 		conversation := newConversation(t, buildHarness(t, runner, store))
-		turn := cancelableTurn(t, acceptedTurn(t, conversation.TrySubmit(ctx, "first")))
+		turn := cancelableTurn(t, acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "first")))
 		synctest.Wait()
 		waited := waitAsync(ctx, turn)
 		turn.Cancel()
@@ -72,18 +72,18 @@ func TestCancelTurnWaitsForRunnerAndFinalization(t *testing.T) {
 		expectCall[error](t, runnerCanceled, context.Canceled)
 		expectNoCall(t, failureReason, "store finalization before runner exit")
 		expectNoCall(t, waited, "Wait result before runner exit")
-		expectBusy(t, conversation.TrySubmit(ctx, "still running"))
+		expectBusy(t, conversation.DefaultThread().TrySubmit(ctx, "still running"))
 
 		runnerExit.Release()
 		synctest.Wait()
 		expectCall(t, failureReason, ufo.ErrTurnCanceled.Error())
 		expectNoCall(t, waited, "Wait result before finalization")
-		expectBusy(t, conversation.TrySubmit(ctx, "still finalizing"))
+		expectBusy(t, conversation.DefaultThread().TrySubmit(ctx, "still finalizing"))
 
 		storeExit.Release()
 		synctest.Wait()
 		expectCall(t, waited, waitOutcome{err: ufo.ErrTurnCanceled})
-		expectReply(t, acceptedTurn(t, conversation.TrySubmit(ctx, "next")), "next reply")
+		expectReply(t, acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "next")), "next reply")
 	})
 }
 
@@ -99,7 +99,7 @@ func TestCancelTurnAfterFinalizationStartsDoesNotChangeOutcome(t *testing.T) {
 		})
 		runner := runnerFunc(func(context.Context, string, string) (string, error) { return "reply", nil })
 		conversation := newConversation(t, buildHarness(t, runner, store))
-		turn := cancelableTurn(t, acceptedTurn(t, conversation.TrySubmit(t.Context(), "input")))
+		turn := cancelableTurn(t, acceptedTurn(t, conversation.DefaultThread().TrySubmit(t.Context(), "input")))
 		synctest.Wait()
 		expectCall(t, started, true)
 		turn.Cancel()
@@ -139,7 +139,7 @@ func TestCanceledTurnKeepsSavedParts(t *testing.T) {
 		if len(errs) != 1 || !errors.Is(errs[0], ufo.ErrTurnCanceled) {
 			t.Fatalf("PartsIter errors = %v, want just ErrTurnCanceled", errs)
 		}
-		if history, err := store.History(t.Context(), conversation.UID()); err != nil || len(history) != 0 {
+		if history, err := conversation.DefaultThread().History(t.Context()); err != nil || len(history) != 0 {
 			t.Fatalf("History() = (%#v, %v), want an empty history", history, err)
 		}
 	})

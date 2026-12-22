@@ -5,29 +5,51 @@ import (
 	"fmt"
 )
 
-func lookupConversation(ctx context.Context, life *lifecycle, store HistoryStore, uid string) error {
-	if err := life.begin(); err != nil {
-		return err
-	}
-	defer life.end()
-	return requireConversation(ctx, store, uid)
-}
-
-// requireConversation checks existence within an admitted store operation.
-func requireConversation(ctx context.Context, store HistoryStore, uid string) error {
+// findDefaultThread is called within an admitted store operation.
+func findDefaultThread(ctx context.Context, store HistoryStore, uid string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	lookup, ok := store.(ConversationLookupStore)
 	if !ok {
-		return ErrConversationLookupUnavailable
+		return "", ErrConversationLookupUnavailable
 	}
-	exists, err := lookup.ConversationExists(ctx, uid)
+	thread, err := lookup.DefaultThreadUID(ctx, uid)
 	if err != nil {
-		return fmt.Errorf("ufo: find conversation: %w", err)
+		return "", fmt.Errorf("ufo: find conversation: %w", err)
 	}
-	if !exists {
-		return ErrConversationNotFound
+	return thread, nil
+}
+
+type conversation struct {
+	id     string
+	thread Thread
+}
+
+func (c conversation) UID() string { return c.id }
+
+func (c conversation) DefaultThread() Thread { return c.thread }
+
+type threadReader struct {
+	id    string
+	life  *lifecycle
+	store HistoryStore
+}
+
+func (r threadReader) UID() string { return r.id }
+
+func (r threadReader) History(ctx context.Context) ([]HistoryTurn, error) {
+	if err := r.life.begin(); err != nil {
+		return nil, err
 	}
-	return nil
+	defer r.life.end()
+	return r.store.History(ctx, r.id)
+}
+
+func (r threadReader) SystemMessages(ctx context.Context) ([]SystemMessage, error) {
+	if err := r.life.begin(); err != nil {
+		return nil, err
+	}
+	defer r.life.end()
+	return r.store.SystemMessages(ctx, r.id)
 }

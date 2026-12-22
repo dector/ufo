@@ -21,9 +21,10 @@ func TestConversationAbandonment(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = store.Close() })
-			id, other := createStoredConversation(t, store), createStoredConversation(t, store)
-			accept := func(conversationID string, start bool) string {
-				turnID, err := store.AcceptTurn(ctx, conversationID, "saved prompt")
+			first, other := createStoredConversation(t, store), createStoredConversation(t, store)
+			id := first.ConversationUID
+			accept := func(threadID string, start bool) string {
+				turnID, err := store.AcceptTurn(ctx, threadID, "saved prompt")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -34,11 +35,11 @@ func TestConversationAbandonment(t *testing.T) {
 				}
 				return turnID
 			}
-			running, accepted, otherRunning := accept(id, true), accept(id, false), accept(other, true)
-			completed := accept(id, true)
+			completed := accept(first.ThreadUID, true)
 			if err := store.CompleteTurn(ctx, completed, assistantSteps("finished")); err != nil {
 				t.Fatal(err)
 			}
+			accepted, running, otherRunning := accept(first.ThreadUID, false), accept(first.ThreadUID, true), accept(other.ThreadUID, true)
 			if err := store.(ufo.PartsStore).AppendTurnStep(ctx, running, ufo.AssistantStep{Text: "partial"}); err != nil {
 				t.Fatal(err)
 			}
@@ -108,8 +109,8 @@ func TestConversationAbandonment(t *testing.T) {
 			checkStatus(completed, "completed")
 			checkStatus(otherRunning, "running")
 			var partial string
-			if err := db.QueryRowContext(ctx, `SELECT assistant_text FROM turn_steps
-				WHERE turn_seq = (SELECT seq FROM turns WHERE uid = ?)`, running).Scan(&partial); err != nil || partial != "partial" {
+			if err := db.QueryRowContext(ctx, `SELECT json_extract(payload, '$.text') FROM conversation_entries
+				WHERE turn_uid = ? AND kind = 'assistant'`, running).Scan(&partial); err != nil || partial != "partial" {
 				t.Fatalf("saved part = %q, %v; want partial, nil", partial, err)
 			}
 		})
@@ -131,11 +132,11 @@ func TestAbandonmentRejectsActiveTurn(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
 	session := h.Session(ufo.SessionOptions{})
-	conversation, err := session.Conversation(ctx)
+	conversation, err := session.ConversationBuilder().Build(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := conversation.TrySubmit(ctx, "hello").Turn()
+	turn, err := conversation.DefaultThread().TrySubmit(ctx, "hello").Turn()
 	if err != nil {
 		t.Fatal(err)
 	}

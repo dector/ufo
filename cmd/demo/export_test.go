@@ -29,12 +29,12 @@ func TestChatExport(t *testing.T) {
 		return conversation
 	}
 	empty := decode(chunks[1])
-	if empty.ConversationID == "" || empty.Turns == nil || len(empty.Turns) != 0 {
+	if empty.ConversationID == "" || empty.ThreadID == "" || empty.Turns == nil || len(empty.Turns) != 0 {
 		t.Fatalf("empty export = %+v, want a conversation ID and an empty array of turns", empty)
 	}
 
 	conversation := decode(chunks[2])
-	if conversation.ConversationID != empty.ConversationID || len(conversation.Turns) != 2 {
+	if conversation.ConversationID != empty.ConversationID || conversation.ThreadID != empty.ThreadID || len(conversation.Turns) != 2 {
 		t.Fatalf("export = %+v, want the same conversation with two turns", conversation)
 	}
 	first, second := conversation.Turns[0], conversation.Turns[1]

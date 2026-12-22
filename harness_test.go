@@ -39,17 +39,26 @@ func (s *callbackStore) AppendTurn(ctx context.Context, id string, turn ufo.Comp
 	return s.save(ctx, id, turn)
 }
 
-func (*callbackStore) CreateConversation(context.Context) (string, error) {
-	return "one", nil
+func (*callbackStore) CreateConversation(context.Context, ufo.SystemPrompt) (ufo.ConversationIDs, error) {
+	return ufo.ConversationIDs{ConversationUID: "one", ThreadUID: "one"}, nil
 }
 
-func (*callbackStore) ConversationExists(_ context.Context, id string) (bool, error) {
-	return id == "one" || id == "two", nil
+func (*callbackStore) DefaultThreadUID(_ context.Context, id string) (string, error) {
+	if id == "one" || id == "two" {
+		return id, nil
+	}
+	return "", ufo.ErrConversationNotFound
 }
 
 func (*callbackStore) History(context.Context, string) ([]ufo.HistoryTurn, error) {
 	return nil, nil
 }
+
+func (*callbackStore) SystemMessages(context.Context, string) ([]ufo.SystemMessage, error) {
+	return nil, nil
+}
+
+func (*callbackStore) SetSystemPrompt(context.Context, string, ufo.SystemPrompt) error { return nil }
 
 func (s *callbackStore) AcceptTurn(_ context.Context, conversationID, input string) (string, error) {
 	id, err := uid.New()
@@ -157,11 +166,11 @@ func TestTurnLifecycle(t *testing.T) {
 		expectNoCall(t, saves, "save during conversation lookup")
 
 		// Submission returns an accepted turn even though the runner cannot finish yet.
-		first := acceptedTurn(t, conversation.TrySubmit(ctx, "first"))
+		first := acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "first"))
 		synctest.Wait()
 		expectCall(t, runs, runCall{"one", "first"})
 		expectNoCall(t, saves, "save before the runner finished")
-		expectBusy(t, sameID.TrySubmit(ctx, "rejected during run"))
+		expectBusy(t, sameID.DefaultThread().TrySubmit(ctx, "rejected during run"))
 
 		// The same ID stays busy through saving, and Wait cannot return the unsaved reply.
 		runGate.Release()
@@ -169,10 +178,10 @@ func TestTurnLifecycle(t *testing.T) {
 		synctest.Wait()
 		expectCall(t, saves, saveCall{"one", ufo.CompletedTurn{Input: "first", Steps: assistantSteps("reply to first")}})
 		expectNoCall(t, waited, "Wait result before save finished")
-		expectBusy(t, sameID.TrySubmit(ctx, "rejected during save"))
+		expectBusy(t, sameID.DefaultThread().TrySubmit(ctx, "rejected during save"))
 
 		// A different ID can complete a turn while the first ID is still saving.
-		other := acceptedTurn(t, findConversation(t, h, "two").TrySubmit(ctx, "other"))
+		other := acceptedTurn(t, findConversation(t, h, "two").DefaultThread().TrySubmit(ctx, "other"))
 		expectReply(t, other, "reply to other")
 		expectCall(t, runs, runCall{"two", "other"})
 		expectCall(t, saves, saveCall{"two", ufo.CompletedTurn{Input: "other", Steps: assistantSteps("reply to other")}})
@@ -183,7 +192,7 @@ func TestTurnLifecycle(t *testing.T) {
 		if got.reply != "reply to first" || got.err != nil {
 			t.Fatalf("Wait() = (%q, %v), want (%q, nil)", got.reply, got.err, "reply to first")
 		}
-		next := acceptedTurn(t, sameID.TrySubmit(ctx, "next"))
+		next := acceptedTurn(t, sameID.DefaultThread().TrySubmit(ctx, "next"))
 		expectReply(t, next, "reply to next")
 		synctest.Wait()
 		expectCall(t, runs, runCall{"one", "next"})
@@ -211,7 +220,7 @@ func TestCanceledSubmissionDoesNotStartTurn(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		result := findConversation(t, h, "one").TrySubmit(ctx, "canceled")
+		result := findConversation(t, h, "one").DefaultThread().TrySubmit(ctx, "canceled")
 		if turn, err := result.Turn(); turn != nil || !errors.Is(err, context.Canceled) || result.IsConversationBusy() {
 			t.Fatalf("canceled submission: Turn() = (%v, %v), busy = %t", turn, err, result.IsConversationBusy())
 		}
@@ -239,7 +248,7 @@ func TestAcceptedTurnOutlivesSubmissionContext(t *testing.T) {
 		ctx := context.WithValue(context.Background(), contextKey{}, "trace")
 		submitCtx, cancelSubmit := context.WithTimeout(ctx, time.Hour)
 		defer cancelSubmit()
-		turn := acceptedTurn(t, conversation.TrySubmit(submitCtx, "accepted"))
+		turn := acceptedTurn(t, conversation.DefaultThread().TrySubmit(submitCtx, "accepted"))
 		runCtx := <-runContexts
 		if got := runCtx.Value(contextKey{}); got != "trace" {
 			t.Errorf("runner context value = %v, want trace", got)
@@ -272,7 +281,7 @@ func TestCancelingWaitDoesNotCancelTurn(t *testing.T) {
 			return ctx.Err()
 		}))
 		ctx := context.Background()
-		turn := acceptedTurn(t, findConversation(t, h, "one").TrySubmit(ctx, "accepted"))
+		turn := acceptedTurn(t, findConversation(t, h, "one").DefaultThread().TrySubmit(ctx, "accepted"))
 
 		waitCtx, cancelWait := context.WithCancel(ctx)
 		defer cancelWait()
@@ -316,7 +325,7 @@ func TestTurnFailuresReleaseConversation(t *testing.T) {
 				conversation := findConversation(t, h, "one")
 
 				// Submission succeeds; execution failures come from Wait and never expose a reply.
-				turn := acceptedTurn(t, conversation.TrySubmit(ctx, "fail"))
+				turn := acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "fail"))
 				if reply, err := turn.Wait(ctx); reply != "" || !errors.Is(err, failure) {
 					t.Fatalf("Wait() = (%q, %v), want an empty reply and the %s error", reply, err, failAt)
 				}
@@ -329,7 +338,7 @@ func TestTurnFailuresReleaseConversation(t *testing.T) {
 				}
 
 				// Neither kind of failure leaves the conversation reserved.
-				retry := acceptedTurn(t, conversation.TrySubmit(ctx, "retry"))
+				retry := acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "retry"))
 				expectReply(t, retry, "reply")
 				expectCall(t, saves, ufo.CompletedTurn{Input: "retry", Steps: assistantSteps("reply")})
 			})
@@ -390,7 +399,7 @@ func findConversation(t *testing.T, h ufo.Harness, uid string) ufo.Conversation 
 
 func newConversation(t *testing.T, h ufo.Harness) ufo.Conversation {
 	t.Helper()
-	conversation, err := h.Session(ufo.SessionOptions{}).Conversation(context.Background())
+	conversation, err := h.Session(ufo.SessionOptions{}).ConversationBuilder().Build(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

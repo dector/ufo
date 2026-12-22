@@ -2,10 +2,149 @@ package ufo_test
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
 	"testing"
 
 	"ufo"
 )
+
+func TestConversationSystemPromptSurvivesReopening(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "conversations.db")
+	runner := runnerFunc(func(ctx context.Context, _, _ string) (string, error) {
+		return ufo.SystemPromptFromContext(ctx).Text(), nil
+	})
+	open := func() ufo.Harness {
+		t.Helper()
+		h, err := ufo.NewBuilder().WithSQLiteStore(path).WithRunner(runner).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = h.Close(context.Background()) })
+		return h
+	}
+	prompt := ufo.NewSystemPromptBuilder()
+	h := open()
+	session := h.Session(ufo.SessionOptions{SystemPrompt: prompt.WithBase("session default").Build()})
+	builder := session.ConversationBuilder()
+	cases := []struct {
+		name    string
+		builder ufo.ConversationBuilder
+		want    string
+	}{
+		{"override", builder.WithSystemPrompt(prompt.WithBase("custom\n\ninstructions").Build()), "custom\n\ninstructions"},
+		{"clear", builder.WithSystemPrompt(prompt.WithBase("").Build()), ""},
+		{"inherit", builder, "session default"},
+		{"no default", h.Session(ufo.SessionOptions{}).ConversationBuilder(), ""},
+	}
+	ids := make(map[string]string, len(cases))
+	for _, tc := range cases {
+		conversation, err := tc.builder.Build(ctx)
+		if err != nil {
+			t.Fatalf("build %s: %v", tc.name, err)
+		}
+		ids[tc.name] = conversation.UID()
+		t.Run("create/"+tc.name, func(t *testing.T) {
+			expectReply(t, acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "first turn")), tc.want)
+		})
+	}
+	if err := h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	session = open().Session(ufo.SessionOptions{SystemPrompt: prompt.WithBase("different default").Build()})
+	for _, tc := range cases {
+		t.Run("reopen/"+tc.name, func(t *testing.T) {
+			conversation, err := session.FindConversation(ctx, ids[tc.name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			expectReply(t, acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "after reopen")), tc.want)
+		})
+	}
+}
+
+func TestThreadPromptEditsApplyAfterActiveTurn(t *testing.T) {
+	ctx := t.Context()
+	started := make(chan struct{})
+	gate := newGate(t)
+	runner := runnerFunc(func(ctx context.Context, _, input string) (string, error) {
+		if input == "first" {
+			close(started)
+			gate.Wait()
+		}
+		messages := ufo.SystemMessagesFromContext(ctx)
+		if len(messages) == 0 || messages[len(messages)-1].Prompt != ufo.SystemPromptFromContext(ctx) {
+			t.Errorf("inconsistent runner prompt context: %+v", messages)
+		}
+		return ufo.SystemPromptFromContext(ctx).Text(), nil
+	})
+	path := filepath.Join(t.TempDir(), "chat.db")
+	h, err := ufo.NewBuilder().WithSQLiteStore(path).WithRunner(runner).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close(context.Background()) })
+	defer gate.Release()
+	prompt := ufo.NewSystemPromptBuilder()
+	conversation, err := h.Session(ufo.SessionOptions{}).ConversationBuilder().
+		WithSystemPrompt(prompt.WithBase("initial").Build()).Build(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := conversation.DefaultThread()
+	first := acceptedTurn(t, thread.TrySubmit(ctx, "first"))
+	<-started
+	edited := prompt.WithBase("edited").Build()
+	if err := thread.SetSystemPrompt(ctx, edited); !errors.Is(err, ufo.ErrConversationBusy) {
+		t.Fatalf("edit during turn = %v, want ErrConversationBusy", err)
+	}
+	gate.Release()
+	expectReply(t, first, "initial")
+	if err := thread.SetSystemPrompt(ctx, edited); err != nil {
+		t.Fatal(err)
+	}
+	expectReply(t, acceptedTurn(t, thread.TrySubmit(ctx, "second")), "edited")
+	if err := thread.SetSystemPrompt(ctx, ufo.SystemPrompt{}); err != nil {
+		t.Fatal(err)
+	}
+	expectReply(t, acceptedTurn(t, thread.TrySubmit(ctx, "third")), "")
+	if err := h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close(context.Background()) })
+	reopened, err := reader.Session(ufo.SessionOptions{}).FindConversation(ctx, conversation.UID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	readThread := reopened.DefaultThread()
+	if readThread.UID() != thread.UID() {
+		t.Fatalf("reopened thread UID = %q, want %q", readThread.UID(), thread.UID())
+	}
+	messages, err := readThread.SystemMessages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	for _, message := range messages {
+		prompts = append(prompts, message.Prompt.Text())
+	}
+	if !reflect.DeepEqual(prompts, []string{"initial", "edited", ""}) {
+		t.Fatalf("saved prompts = %q, want initial, edited, empty", prompts)
+	}
+	if messages[0].ParentUID != "" || messages[1].ParentUID == "" || messages[2].ParentUID == "" {
+		t.Fatalf("unexpected system message parents: %+v", messages)
+	}
+	if err := readThread.SetSystemPrompt(ctx, edited); !errors.Is(err, ufo.ErrReadOnly) {
+		t.Fatalf("read-only edit = %v, want ErrReadOnly", err)
+	}
+}
 
 func TestSessionModelSettings(t *testing.T) {
 	ctx := context.Background()
@@ -41,10 +180,10 @@ func TestSessionModelSettings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		expectReply(t, acceptedTurn(t, found.TrySubmit(ctx, tc.input)), tc.input)
+		expectReply(t, acceptedTurn(t, found.DefaultThread().TrySubmit(ctx, tc.input)), tc.input)
 	}
-	expectReply(t, acceptedTurn(t, conversation.TrySubmit(ctx, "default session")), "default session")
-	history, err := h.History(ctx, id)
+	expectReply(t, acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "default session")), "default session")
+	history, err := conversation.DefaultThread().History(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

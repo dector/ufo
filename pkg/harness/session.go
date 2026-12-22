@@ -10,22 +10,45 @@ type Model struct {
 	Effort   string
 }
 
-// SessionOptions overrides harness defaults for a session.
+// SessionOptions configures a session.
 type SessionOptions struct {
 	// Model overrides each harness model field whose session value is non-empty.
 	Model Model
+	// SystemPrompt is the default for new conversations, not reopened ones.
+	SystemPrompt SystemPrompt
 }
 
 // Session creates and reopens conversations using fixed settings. Sessions
 // share their harness's store and one-active-turn-per-conversation guard.
 type Session interface {
-	// Conversation creates an empty conversation with a newly allocated UID.
-	// A read-only session returns ErrReadOnly.
-	Conversation(ctx context.Context) (Conversation, error)
+	// ConversationBuilder starts with this session's defaults for a new conversation.
+	ConversationBuilder() ConversationBuilder
 	// FindConversation returns a handle to an existing conversation, even if it has no turns.
 	// It returns ErrConversationNotFound for unknown UIDs or
 	// ErrConversationLookupUnavailable if the store does not support lookup.
 	FindConversation(ctx context.Context, uid string) (Conversation, error)
+}
+
+// ConversationBuilder configures a new conversation before saving it.
+type ConversationBuilder interface {
+	// WithSystemPrompt replaces the session default, even with an empty prompt.
+	WithSystemPrompt(prompt SystemPrompt) ConversationBuilder
+	// Build saves a new empty conversation. A read-only session returns ErrReadOnly.
+	Build(ctx context.Context) (Conversation, error)
+}
+
+type conversationBuilder struct {
+	prompt SystemPrompt
+	build  func(context.Context, SystemPrompt) (Conversation, error)
+}
+
+func (b conversationBuilder) WithSystemPrompt(prompt SystemPrompt) ConversationBuilder {
+	b.prompt = prompt
+	return b
+}
+
+func (b conversationBuilder) Build(ctx context.Context) (Conversation, error) {
+	return b.build(ctx, b.prompt)
 }
 
 func (m Model) withOverrides(overrides Model) Model {

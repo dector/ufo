@@ -13,7 +13,7 @@ import (
 func TestHistoryKeepsSaveOrderAndSeparatesConversations(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryStore(t)
-	one, two := createStoredConversation(t, store), createStoredConversation(t, store)
+	one, two := createStoredConversation(t, store).ThreadUID, createStoredConversation(t, store).ThreadUID
 	first := ufo.CompletedTurn{Input: "z first", Steps: assistantSteps("first reply")}
 	second := ufo.CompletedTurn{Input: "a second", Steps: assistantSteps("second reply")}
 	other := ufo.CompletedTurn{Input: "other input", Steps: assistantSteps("other reply")}
@@ -61,7 +61,7 @@ func TestHistoryKeepsSaveOrderAndSeparatesConversations(t *testing.T) {
 func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryStore(t)
-	one := createStoredConversation(t, store)
+	one := createStoredConversation(t, store).ThreadUID
 	saved := ufo.CompletedTurn{Input: "original input", Steps: assistantSteps("original reply")}
 	if err := store.AppendTurn(ctx, one, saved); err != nil {
 		t.Fatalf("AppendTurn(): %v", err)
@@ -79,9 +79,9 @@ func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 	}
 }
 
-func createStoredConversation(t *testing.T, store ufo.Store) string {
+func createStoredConversation(t *testing.T, store ufo.Store) ufo.ConversationIDs {
 	t.Helper()
-	id, err := store.CreateConversation(context.Background())
+	id, err := store.CreateConversation(context.Background(), ufo.SystemPrompt{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ type fakeHarness struct {
 
 func (h *fakeHarness) IsReadOnly() bool { return false }
 
-// The fake has no runner, so session model settings do not affect its replies.
+// The fake has no runner, so session settings do not affect its replies.
 func (h *fakeHarness) Session(ufo.SessionOptions) ufo.Session {
 	return fakeSession{harness: h}
 }
@@ -38,8 +38,18 @@ type fakeSession struct {
 	harness *fakeHarness
 }
 
-func (s fakeSession) Conversation(ctx context.Context) (ufo.Conversation, error) {
-	h := s.harness
+func (s fakeSession) ConversationBuilder() ufo.ConversationBuilder {
+	return fakeConversationBuilder{harness: s.harness}
+}
+
+type fakeConversationBuilder struct{ harness *fakeHarness }
+
+func (b fakeConversationBuilder) WithSystemPrompt(ufo.SystemPrompt) ufo.ConversationBuilder {
+	return b
+}
+
+func (b fakeConversationBuilder) Build(ctx context.Context) (ufo.Conversation, error) {
+	h := b.harness
 	if h.closed.Load() {
 		return nil, ufo.ErrHarnessClosed
 	}
@@ -50,8 +60,12 @@ func (s fakeSession) Conversation(ctx context.Context) (ufo.Conversation, error)
 	if err != nil {
 		return nil, err
 	}
-	h.conversations.Store(id, struct{}{})
-	return h.conversation(id), nil
+	thread, err := uid.New()
+	if err != nil {
+		return nil, err
+	}
+	h.conversations.Store(id, thread)
+	return h.conversation(id, thread), nil
 }
 
 func (s fakeSession) FindConversation(ctx context.Context, id string) (ufo.Conversation, error) {
@@ -62,34 +76,56 @@ func (s fakeSession) FindConversation(ctx context.Context, id string) (ufo.Conve
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if _, ok := h.conversations.Load(id); !ok {
+	thread, ok := h.conversations.Load(id)
+	if !ok {
 		return nil, ufo.ErrConversationNotFound
 	}
-	return h.conversation(id), nil
+	return h.conversation(id, thread.(string)), nil
 }
 
-func (h *fakeHarness) conversation(id string) ufo.Conversation {
-	logger := h.logger.With("conversation_id", id)
+func (h *fakeHarness) conversation(id, threadID string) ufo.Conversation {
+	logger := h.logger.With("conversation_id", id, "thread_id", threadID)
 	logger.Info("fake harness: conversation requested")
-	return fakeConversation{logger: logger, id: id, harness: h}
-}
-
-func (h *fakeHarness) History(ctx context.Context, _ string) ([]ufo.HistoryTurn, error) {
-	if h.closed.Load() {
-		return nil, ufo.ErrHarnessClosed
-	}
-	return nil, ctx.Err()
+	return fakeConversation{id: id, thread: fakeThread{logger: logger, id: threadID, harness: h}}
 }
 
 type fakeConversation struct {
+	id     string
+	thread fakeThread
+}
+
+func (s fakeConversation) UID() string { return s.id }
+
+func (s fakeConversation) DefaultThread() ufo.Thread { return s.thread }
+
+type fakeThread struct {
 	logger  *slog.Logger
 	id      string
 	harness *fakeHarness
 }
 
-func (s fakeConversation) UID() string { return s.id }
+func (s fakeThread) UID() string { return s.id }
 
-func (s fakeConversation) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
+func (s fakeThread) History(ctx context.Context) ([]ufo.HistoryTurn, error) {
+	return nil, s.check(ctx)
+}
+
+func (s fakeThread) SystemMessages(ctx context.Context) ([]ufo.SystemMessage, error) {
+	return nil, s.check(ctx)
+}
+
+func (s fakeThread) SetSystemPrompt(ctx context.Context, _ ufo.SystemPrompt) error {
+	return s.check(ctx)
+}
+
+func (s fakeThread) check(ctx context.Context) error {
+	if s.harness.closed.Load() {
+		return ufo.ErrHarnessClosed
+	}
+	return ctx.Err()
+}
+
+func (s fakeThread) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
 	if s.harness.closed.Load() {
 		return fakeSubmitResult{err: ufo.ErrHarnessClosed}
 	}

@@ -35,7 +35,7 @@ func toolThen(afterResult func() error) streamingRunnerFunc {
 
 func submitLiveTurn(t *testing.T, conversation ufo.Conversation) ufo.LiveTurn {
 	t.Helper()
-	turn, err := conversation.TrySubmit(t.Context(), "Summarize the report").LiveTurn()
+	turn, err := conversation.DefaultThread().TrySubmit(t.Context(), "Summarize the report").LiveTurn()
 	if err != nil {
 		t.Fatalf("LiveTurn() error = %v", err)
 	}
@@ -130,7 +130,7 @@ func TestPartsIterYieldsSavedProgressBeforeTurnError(t *testing.T) {
 	if len(errs) != 1 || !errors.Is(errs[0], failure) {
 		t.Fatalf("iterator errors = %v, want just %v", errs, failure)
 	}
-	history, err := store.History(t.Context(), conversation.UID())
+	history, err := conversation.DefaultThread().History(t.Context())
 	if err != nil || len(history) != 0 {
 		t.Fatalf("History() = (%#v, %v), want an empty history", history, err)
 	}

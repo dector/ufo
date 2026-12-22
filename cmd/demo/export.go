@@ -11,6 +11,7 @@ import (
 
 type conversationExport struct {
 	ConversationID string       `json:"conversation_id"`
+	ThreadID       string       `json:"thread_id"`
 	Turns          []exportTurn `json:"turns"`
 }
 
@@ -36,12 +37,12 @@ type exportToolCall struct {
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
-func exportConversation(ctx context.Context, out io.Writer, source ufo.HistoryStore, conversationID string) error {
-	history, err := source.History(ctx, conversationID)
+func exportConversation(ctx context.Context, out io.Writer, thread ufo.Thread, conversationID string) error {
+	history, err := thread.History(ctx)
 	if err != nil {
 		return err
 	}
-	export := conversationExport{ConversationID: conversationID, Turns: make([]exportTurn, 0, len(history))}
+	export := conversationExport{ConversationID: conversationID, ThreadID: thread.UID(), Turns: make([]exportTurn, 0, len(history))}
 	for _, turn := range history {
 		entry := exportTurn{ID: turn.UID, Input: turn.Input, Steps: make([]exportStep, 0, len(turn.Steps))}
 		for _, step := range turn.Steps {

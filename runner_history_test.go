@@ -43,7 +43,7 @@ func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 			{Input: "I'm back", Steps: assistantSteps("OK")},
 		}},
 	} {
-		turn := acceptedTurn(t, findConversation(t, h, tc.id).TrySubmit(ctx, tc.input))
+		turn := acceptedTurn(t, findConversation(t, h, tc.id).DefaultThread().TrySubmit(ctx, tc.input))
 		expectReply(t, turn, tc.reply)
 		got := <-seen
 		if !slices.EqualFunc(got, tc.prior, func(a, b ufo.HistoryTurn) bool {
@@ -81,17 +81,17 @@ func TestHistoryReadFailureSkipsRunnerAndReleasesConversation(t *testing.T) {
 	}), reads)
 	conversation := newConversation(t, h)
 
-	turn := acceptedTurn(t, conversation.TrySubmit(ctx, "first"))
+	turn := acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "first"))
 	if reply, err := turn.Wait(ctx); reply != "" || !errors.Is(err, failure) {
 		t.Fatalf("Wait() = (%q, %v), want an empty reply and the history error", reply, err)
 	}
 	expectNoCall(t, runs, "runner call after history read failed")
-	if history, err := store.History(ctx, conversation.UID()); err != nil || len(history) != 0 {
+	if history, err := store.History(ctx, conversation.DefaultThread().UID()); err != nil || len(history) != 0 {
 		t.Fatalf("History() = (%+v, %v), want an empty history", history, err)
 	}
 
 	failRead = false
-	turn = acceptedTurn(t, conversation.TrySubmit(ctx, "retry"))
+	turn = acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, "retry"))
 	expectReply(t, turn, "OK")
 	expectCall(t, runs, "retry")
 }
