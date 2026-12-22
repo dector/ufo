@@ -79,6 +79,9 @@ type EventOptions struct {
 	// still in progress at subscription time, in their original start order.
 	// It does not replay turn events, completed parts, or events across restarts.
 	ReplayUnfinished bool
+	// IncludeTextDeltas enables transient AssistantTextDelta events and assistant IDs.
+	// Earlier deltas are not replayed, even with ReplayUnfinished.
+	IncludeTextDeltas bool
 }
 
 // ErrTurnEventsLagged indicates that a consumer fell behind the live event stream.
@@ -90,23 +93,36 @@ type TurnEvent interface {
 	turnEvent()
 }
 
+// AssistantID identifies a live assistant operation within one turn. Zero means
+// no ID was requested or no start was reported. IDs are not saved.
+type AssistantID uint64
+
 type (
-	TurnStarted       struct{}
-	AssistantStarted  struct{}
-	AssistantFinished struct{ Step AssistantStep }
-	ToolStarted       struct{ Call ToolCall }
-	ToolFinished      struct{ Tool FinishedTool }
-	TurnCompleted     struct{}
-	TurnFailed        struct{ Err error }
+	TurnStarted      struct{}
+	AssistantStarted struct{ AssistantID AssistantID }
+	// AssistantTextDelta is a text preview, not a saved transcript step.
+	AssistantTextDelta struct {
+		AssistantID AssistantID
+		Text        string
+	}
+	AssistantFinished struct {
+		Step        AssistantStep
+		AssistantID AssistantID
+	}
+	ToolStarted   struct{ Call ToolCall }
+	ToolFinished  struct{ Tool FinishedTool }
+	TurnCompleted struct{}
+	TurnFailed    struct{ Err error }
 )
 
-func (TurnStarted) turnEvent()       {}
-func (AssistantStarted) turnEvent()  {}
-func (AssistantFinished) turnEvent() {}
-func (ToolStarted) turnEvent()       {}
-func (ToolFinished) turnEvent()      {}
-func (TurnCompleted) turnEvent()     {}
-func (TurnFailed) turnEvent()        {}
+func (TurnStarted) turnEvent()        {}
+func (AssistantStarted) turnEvent()   {}
+func (AssistantFinished) turnEvent()  {}
+func (AssistantTextDelta) turnEvent() {}
+func (ToolStarted) turnEvent()        {}
+func (ToolFinished) turnEvent()       {}
+func (TurnCompleted) turnEvent()      {}
+func (TurnFailed) turnEvent()         {}
 
 // SavedPart is an assistant message or a finished tool call. Exactly one is set.
 type SavedPart struct {
@@ -169,6 +185,13 @@ type ProgressReporter interface {
 	// ToolStarted starts a tool invocation. Report it once, after saving its
 	// declaration and before executing it. Use the same ID in the result.
 	ToolStarted(call ToolCall)
+}
+
+// AssistantTextReporter is an optional capability on the ProgressReporter
+// passed to EventRunner. Report nonempty text after AssistantStarted and before
+// saving that operation's step or returning it as the final reply.
+type AssistantTextReporter interface {
+	AssistantTextDelta(text string)
 }
 
 // RunResult contains the steps of a turn in order. The last step must be an AssistantStep.

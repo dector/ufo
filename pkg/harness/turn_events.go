@@ -17,8 +17,9 @@ type turnEvents struct {
 }
 
 type eventSubscriber struct {
-	queue  chan TurnEvent
-	lagged bool // Read only after queue is closed and drained.
+	queue             chan TurnEvent
+	includeTextDeltas bool
+	lagged            bool // Read only after queue is closed and drained.
 }
 
 func (e *turnEvents) publish(event TurnEvent) {
@@ -30,8 +31,8 @@ func (e *turnEvents) publish(event TurnEvent) {
 		e.unfinished = append(e.unfinished, event)
 	case AssistantFinished:
 		e.unfinished = slices.DeleteFunc(e.unfinished, func(start TurnEvent) bool {
-			_, ok := start.(AssistantStarted)
-			return ok
+			assistant, ok := start.(AssistantStarted)
+			return ok && assistant.AssistantID == event.AssistantID
 		})
 	case ToolFinished:
 		e.unfinished = slices.DeleteFunc(e.unfinished, func(start TurnEvent) bool {
@@ -43,7 +44,11 @@ func (e *turnEvents) publish(event TurnEvent) {
 		e.unfinished = nil
 	}
 
+	_, isDelta := event.(AssistantTextDelta)
 	for sub := range e.subscribers {
+		if isDelta && !sub.includeTextDeltas {
+			continue
+		}
 		select {
 		case sub.queue <- event:
 			if !e.ended {
@@ -64,7 +69,10 @@ func (t *runningTurn) EventsIter(ctx context.Context, opts EventOptions) iter.Se
 			return
 		}
 		e := &t.events
-		sub := &eventSubscriber{queue: make(chan TurnEvent, turnEventQueueSize)}
+		sub := &eventSubscriber{
+			queue:             make(chan TurnEvent, turnEventQueueSize),
+			includeTextDeltas: opts.IncludeTextDeltas,
+		}
 		e.mu.Lock()
 		if e.ended {
 			e.mu.Unlock()
@@ -90,6 +98,16 @@ func (t *runningTurn) EventsIter(ctx context.Context, opts EventOptions) iter.Se
 			if err := ctx.Err(); err != nil {
 				yield(nil, err)
 				return false
+			}
+			if !opts.IncludeTextDeltas {
+				switch assistant := event.(type) {
+				case AssistantStarted:
+					assistant.AssistantID = 0
+					event = assistant
+				case AssistantFinished:
+					assistant.AssistantID = 0
+					event = assistant
+				}
 			}
 			return yield(cloneEvent(event), nil)
 		}
@@ -123,12 +141,22 @@ func (t *runningTurn) EventsIter(ctx context.Context, opts EventOptions) iter.Se
 // progressReporter tracks saved declarations so a finish can include both the
 // call and its result, including for runners that do not report starts.
 type progressReporter struct {
-	events *turnEvents
-	calls  map[string]ToolCall
+	events        *turnEvents
+	calls         map[string]ToolCall
+	lastAssistant AssistantID
+	assistant     AssistantID
 }
 
 func (p *progressReporter) AssistantStarted() {
-	p.events.publish(AssistantStarted{})
+	p.lastAssistant++
+	p.assistant = p.lastAssistant
+	p.events.publish(AssistantStarted{AssistantID: p.assistant})
+}
+
+func (p *progressReporter) AssistantTextDelta(text string) {
+	if p.assistant != 0 && text != "" {
+		p.events.publish(AssistantTextDelta{AssistantID: p.assistant, Text: text})
+	}
 }
 
 func (p *progressReporter) ToolStarted(call ToolCall) {
@@ -146,7 +174,8 @@ func (p *progressReporter) stepSaved(step TurnStep) {
 		for _, call := range step.ToolCalls {
 			p.calls[call.ID] = call
 		}
-		p.events.publish(AssistantFinished{Step: step})
+		p.events.publish(AssistantFinished{Step: step, AssistantID: p.assistant})
+		p.assistant = 0
 	case ToolResultStep:
 		if call, ok := p.calls[step.CallID]; ok {
 			delete(p.calls, step.CallID)

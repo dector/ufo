@@ -49,7 +49,28 @@ type responseReasoning struct {
 	Effort string `json:"effort"`
 }
 
-func (r LlmRunner) Run(ctx context.Context, _ string, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
+var _ ufo.EventRunner = LlmRunner{}
+
+func (r LlmRunner) Run(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
+	step, err := r.RunStreaming(ctx, sessionID, input, history, nil)
+	if err != nil {
+		return ufo.RunResult{}, err
+	}
+	return ufo.RunResult{Steps: []ufo.TurnStep{step}}, nil
+}
+
+func (r LlmRunner) RunStreaming(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
+	return r.RunWithEvents(ctx, sessionID, input, history, save, nil)
+}
+
+func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, history []ufo.HistoryTurn, _ func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
+	if progress != nil {
+		progress.AssistantStarted()
+	}
+	var onDelta func(string)
+	if reporter, ok := progress.(ufo.AssistantTextReporter); ok {
+		onDelta = reporter.AssistantTextDelta
+	}
 	var messages []responseInputMessage
 	for _, turn := range history {
 		messages = append(messages, responseInputMessage{Role: "user", Content: turn.Input})
@@ -72,11 +93,11 @@ func (r LlmRunner) Run(ctx context.Context, _ string, input string, history []uf
 		Stream    bool                   `json:"stream"`
 	}{Model: r.model, Input: messages, Reasoning: reasoning, Store: false, Stream: true})
 	if err != nil {
-		return ufo.RunResult{}, fmt.Errorf("encode LLM request: %w", err)
+		return ufo.AssistantStep{}, fmt.Errorf("encode LLM request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return ufo.RunResult{}, errors.New("could not create LLM request")
+		return ufo.AssistantStep{}, errors.New("could not create LLM request")
 	}
 	req.Header.Set("Authorization", "Bearer "+r.apiKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -84,22 +105,23 @@ func (r LlmRunner) Run(ctx context.Context, _ string, input string, history []uf
 
 	resp, err := llmHTTPClient.Do(req)
 	if err != nil {
-		return ufo.RunResult{}, llmConnectionError(err)
+		return ufo.AssistantStep{}, llmConnectionError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ufo.RunResult{}, llmHTTPError(resp, r.apiKey)
+		return ufo.AssistantStep{}, llmHTTPError(resp, r.apiKey)
 	}
-	reply, err := readLlmReply(resp.Body, r.apiKey)
+	reply, err := readLlmReply(resp.Body, r.apiKey, onDelta)
 	if err != nil {
-		return ufo.RunResult{}, err
+		return ufo.AssistantStep{}, err
 	}
-	return ufo.RunResult{Steps: []ufo.TurnStep{ufo.AssistantStep{Text: reply}}}, nil
+	return ufo.AssistantStep{Text: reply}, nil
 }
 
 type responseEvent struct {
 	Type     string `json:"type"`
 	Message  string `json:"message"`
+	Delta    string `json:"delta"`
 	Response struct {
 		Error struct {
 			Message string `json:"message"`
@@ -117,7 +139,7 @@ type responseEvent struct {
 	} `json:"response"`
 }
 
-func readLlmReply(body io.Reader, apiKey string) (string, error) {
+func readLlmReply(body io.Reader, apiKey string, onDelta func(string)) (string, error) {
 	limited := &io.LimitedReader{R: body, N: maxLlmResponseBytes + 1}
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(nil, maxLlmResponseBytes+1)
@@ -145,6 +167,10 @@ func readLlmReply(body io.Reader, apiKey string) (string, error) {
 			return "", errors.New("invalid LLM response event JSON")
 		}
 		switch event.Type {
+		case "response.output_text.delta":
+			if onDelta != nil && event.Delta != "" {
+				onDelta(event.Delta)
+			}
 		case "response.completed":
 			if reply := event.reply(); strings.TrimSpace(reply) != "" {
 				return reply, nil

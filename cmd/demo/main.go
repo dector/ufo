@@ -38,14 +38,14 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	return runChatWithRunner(ctx, in, out, runner, "LLM demo", "LLM")
+	return runChatWithRunner(ctx, in, out, runner, "LLM demo", "LLM", true)
 }
 
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
-	return runChatWithRunner(ctx, in, out, echoRunner{}, "Shuffled echo demo", "Echo")
+	return runChatWithRunner(ctx, in, out, echoRunner{}, "Shuffled echo demo", "Echo", false)
 }
 
-func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, title, replyLabel string) error {
+func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, title, replyLabel string, real bool) error {
 	store, err := ufo.NewInMemoryStore()
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		case threadReady:
 			fmt.Fprintf(out, "[%s] > ", threadID)
 		case turnRunning:
-			err := showTurn(ctx, out, pending, replyLabel)
+			err := showTurn(ctx, out, pending, replyLabel, real)
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
@@ -122,13 +122,20 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 	}
 }
 
-func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn, replyLabel string) error {
+func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn, replyLabel string, real bool) error {
 	var events sync.WaitGroup
 	if live, ok := turn.(ufo.EventTurn); ok {
 		dim := canDim(out)
+		if real && dim {
+			if preview := newReplyPreview(out); preview != nil {
+				// Use one writer while the preview owns the terminal line.
+				showEvents(ctx, out, live, dim, preview, false)
+				return showParts(ctx, out, turn, replyLabel)
+			}
+		}
 		shared := &turnOutput{out: out}
 		out = shared
-		events.Go(func() { showEvents(ctx, shared, live, dim) })
+		events.Go(func() { showEvents(ctx, shared, live, dim, nil, real) })
 	}
 	err := showParts(ctx, out, turn, replyLabel)
 	events.Wait() // Keep this turn's debug lines above the next prompt.
@@ -149,13 +156,20 @@ func showParts(ctx context.Context, out io.Writer, turn ufo.LiveTurn, replyLabel
 	return nil
 }
 
-func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool) {
+func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool, preview *replyPreview, hideAssistantStart bool) {
+	if preview != nil {
+		defer preview.clear()
+	}
 	line := "  [event] %s\n"
 	if dim {
 		line = "\x1b[2m  [event] %s\x1b[0m\n"
 	}
-	for event, err := range turn.EventsIter(ctx, ufo.EventOptions{ReplayUnfinished: true}) {
+	opts := ufo.EventOptions{ReplayUnfinished: true, IncludeTextDeltas: preview != nil}
+	for event, err := range turn.EventsIter(ctx, opts) {
 		if err != nil {
+			if preview != nil {
+				preview.clear()
+			}
 			if ctx.Err() == nil {
 				fmt.Fprintf(out, line, err.Error())
 			}
@@ -166,7 +180,15 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 		case ufo.TurnStarted:
 			text = "Turn started"
 		case ufo.AssistantStarted:
+			if hideAssistantStart {
+				continue
+			}
 			text = "Assistant started"
+		case ufo.AssistantTextDelta:
+			if preview != nil {
+				preview.append(event)
+			}
+			continue
 		case ufo.AssistantFinished:
 			text = "Assistant finished"
 		case ufo.ToolStarted:
@@ -179,6 +201,9 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 			text = "Turn failed"
 		default:
 			continue
+		}
+		if preview != nil {
+			preview.clear()
 		}
 		fmt.Fprintf(out, line, text)
 	}

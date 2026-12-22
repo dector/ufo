@@ -174,7 +174,10 @@
         }
     }
 }</code></pre>
-    <p>Events are not stored in SQLite and do not replay across restarts. A slow reader gets <code>ErrTurnEventsLagged</code> rather than blocking the runner. Breaking or canceling the iterator stops only that subscription. The event stream does not include partial assistant text.</p>
+    <p>Events are not stored in SQLite and do not replay across restarts. A slow reader gets <code>ErrTurnEventsLagged</code> rather than blocking the runner. Breaking or canceling the iterator stops only that subscription.</p>
+    <h3>Preview assistant text</h3>
+    <p>Set <code>EventOptions.IncludeTextDeltas</code> to receive <code>AssistantTextDelta</code> events. A runner can report chunks after <code>AssistantStarted</code> by checking whether its <code>ProgressReporter</code> implements <code>AssistantTextReporter</code> and calling <code>AssistantTextDelta(text)</code>.</p>
+    <p>Use the shared <code>AssistantID</code> on start, delta, and finish events to group previews within a turn. On <code>AssistantFinished</code>, replace the preview with the saved step. On <code>TurnFailed</code>, discard unfinished previews. IDs and deltas are not saved or exported. <code>ReplayUnfinished</code> can replay the start with its ID, but not earlier deltas. If a reader attaches late or falls behind, use <code>PartsIter</code> or <code>Wait</code> for the saved result.</p>
   </section>
 
   <section id="storage">
@@ -206,7 +209,7 @@ API_KEY=replace-me
 MODEL=replace-me
 REASONING=medium</code></pre>
     <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. <code>REASONING</code> is optional and is sent as <code>reasoning.effort</code> when set.</p>
-    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The demo's <code>LlmRunner</code> sends the user and assistant messages from completed turns in that thread, followed by the new message. It reads the backend's event stream but displays one text reply after completion. The demo doesn't run tools or display partial tokens. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
+    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The demo's <code>LlmRunner</code> sends the user and assistant messages from completed turns in that thread, followed by the new message. On an interactive terminal, it previews text as the backend sends it, then replaces the preview with the saved reply. Redirected output contains only the final reply and lifecycle messages. The demo doesn't run tools in real mode. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
     <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the session’s history.</p>
     <pre><code><span class="go-keyword">package</span> main
