@@ -4,6 +4,7 @@ import (
 	"context"
 	"iter"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"ufo"
@@ -16,8 +17,9 @@ func NewHarness() ufo.Harness {
 }
 
 type fakeHarness struct {
-	logger *slog.Logger
-	closed atomic.Bool
+	logger        *slog.Logger
+	closed        atomic.Bool
+	conversations sync.Map
 }
 
 func (h *fakeHarness) IsReadOnly() bool { return false }
@@ -38,10 +40,24 @@ func (h *fakeHarness) Conversation(ctx context.Context) (ufo.Conversation, error
 	if err != nil {
 		return nil, err
 	}
-	return h.GetConversation(id), nil
+	h.conversations.Store(id, struct{}{})
+	return h.conversation(id), nil
 }
 
-func (h *fakeHarness) GetConversation(id string) ufo.Conversation {
+func (h *fakeHarness) FindConversation(ctx context.Context, id string) (ufo.Conversation, error) {
+	if h.closed.Load() {
+		return nil, ufo.ErrHarnessClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, ok := h.conversations.Load(id); !ok {
+		return nil, ufo.ErrConversationNotFound
+	}
+	return h.conversation(id), nil
+}
+
+func (h *fakeHarness) conversation(id string) ufo.Conversation {
 	logger := h.logger.With("conversation_id", id)
 	logger.Info("fake harness: conversation requested")
 	return fakeConversation{logger: logger, id: id, harness: h}

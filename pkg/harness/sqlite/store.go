@@ -27,13 +27,15 @@ var _ harness.PartsStore = (*sqliteStore)(nil)
 // Store is a store backed by SQLite. Call Close when done using it.
 type Store interface {
 	harness.Store
+	harness.ConversationLookupStore
 	Close() error
 }
 
-// ReadOnlyStore reads completed history from an existing SQLite database.
+// ReadOnlyStore reads conversations and completed history from an existing SQLite database.
 // Call Close when done using it.
 type ReadOnlyStore interface {
 	harness.HistoryStore
+	harness.ConversationLookupStore
 	Close() error
 }
 
@@ -61,6 +63,10 @@ type readOnlyStore struct {
 
 func (s readOnlyStore) History(ctx context.Context, conversationID string) ([]harness.HistoryTurn, error) {
 	return s.store.History(ctx, conversationID)
+}
+
+func (s readOnlyStore) ConversationExists(ctx context.Context, uid string) (bool, error) {
+	return s.store.ConversationExists(ctx, uid)
 }
 
 func (s readOnlyStore) Close() error { return s.store.Close() }
@@ -120,6 +126,12 @@ func initSQLite(db *sql.DB) error {
 
 func (s *sqliteStore) Close() error {
 	return s.db.Close()
+}
+
+func (s *sqliteStore) ConversationExists(ctx context.Context, uid string) (bool, error) {
+	var exists bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM conversations WHERE uid = ?)`, uid).Scan(&exists)
+	return exists, err
 }
 
 func (s *sqliteStore) CreateConversation(ctx context.Context) (string, error) {

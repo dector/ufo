@@ -43,7 +43,7 @@ func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 			{Input: "I'm back", Steps: assistantSteps("OK")},
 		}},
 	} {
-		turn := acceptedTurn(t, h.GetConversation(tc.id).TrySubmit(ctx, tc.input))
+		turn := acceptedTurn(t, findConversation(t, h, tc.id).TrySubmit(ctx, tc.input))
 		expectReply(t, turn, tc.reply)
 		got := <-seen
 		if !slices.EqualFunc(got, tc.prior, func(a, b ufo.HistoryTurn) bool {

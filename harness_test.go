@@ -43,6 +43,10 @@ func (*callbackStore) CreateConversation(context.Context) (string, error) {
 	return "one", nil
 }
 
+func (*callbackStore) ConversationExists(_ context.Context, id string) (bool, error) {
+	return id == "one" || id == "two", nil
+}
+
 func (*callbackStore) History(context.Context, string) ([]ufo.HistoryTurn, error) {
 	return nil, nil
 }
@@ -110,7 +114,7 @@ func TestBuilderRequiresStoreAndRunner(t *testing.T) {
 	}
 }
 
-// TestTurnLifecycle checks that callers can get a conversation handle without doing work
+// TestTurnLifecycle checks that callers can look up a conversation without starting work
 // and submit a turn without waiting for it. Reserving by ID through the save prevents
 // overlapping turns in one conversation without blocking unrelated conversations.
 // Busy inputs are rejected rather than queued so callers decide whether to retry.
@@ -141,11 +145,11 @@ func TestTurnLifecycle(t *testing.T) {
 			return nil
 		}))
 
-		// Looking up a conversation is inert, even when called more than once for the same ID.
-		conversation, sameID := h.GetConversation("one"), h.GetConversation("one")
+		// Looking up a conversation does not start or save turns.
+		conversation, sameID := findConversation(t, h, "one"), findConversation(t, h, "one")
 		synctest.Wait()
 		expectNoCall(t, runs, "runner call during conversation lookup")
-		expectNoCall(t, saves, "store call during conversation lookup")
+		expectNoCall(t, saves, "save during conversation lookup")
 
 		// Submission returns an accepted turn even though the runner cannot finish yet.
 		first := acceptedTurn(t, conversation.TrySubmit(ctx, "first"))
@@ -163,7 +167,7 @@ func TestTurnLifecycle(t *testing.T) {
 		expectBusy(t, sameID.TrySubmit(ctx, "rejected during save"))
 
 		// A different ID can complete a turn while the first ID is still saving.
-		other := acceptedTurn(t, h.GetConversation("two").TrySubmit(ctx, "other"))
+		other := acceptedTurn(t, findConversation(t, h, "two").TrySubmit(ctx, "other"))
 		expectReply(t, other, "reply to other")
 		expectCall(t, runs, runCall{"two", "other"})
 		expectCall(t, saves, saveCall{"two", ufo.CompletedTurn{Input: "other", Steps: assistantSteps("reply to other")}})
@@ -202,7 +206,7 @@ func TestCanceledSubmissionDoesNotStartTurn(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		result := h.GetConversation("one").TrySubmit(ctx, "canceled")
+		result := findConversation(t, h, "one").TrySubmit(ctx, "canceled")
 		if turn, err := result.Turn(); turn != nil || !errors.Is(err, context.Canceled) || result.IsConversationBusy() {
 			t.Fatalf("canceled submission: Turn() = (%v, %v), busy = %t", turn, err, result.IsConversationBusy())
 		}
@@ -263,7 +267,7 @@ func TestCancelingWaitDoesNotCancelTurn(t *testing.T) {
 			return ctx.Err()
 		}))
 		ctx := context.Background()
-		turn := acceptedTurn(t, h.GetConversation("one").TrySubmit(ctx, "accepted"))
+		turn := acceptedTurn(t, findConversation(t, h, "one").TrySubmit(ctx, "accepted"))
 
 		waitCtx, cancelWait := context.WithCancel(ctx)
 		defer cancelWait()
@@ -304,7 +308,7 @@ func TestTurnFailuresReleaseConversation(t *testing.T) {
 					}
 					return nil
 				}))
-				conversation := h.GetConversation("one")
+				conversation := findConversation(t, h, "one")
 
 				// Submission succeeds; execution failures come from Wait and never expose a reply.
 				turn := acceptedTurn(t, conversation.TrySubmit(ctx, "fail"))
@@ -368,6 +372,15 @@ func newMemoryStore(t *testing.T) ufo.InMemoryStore {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	return store
+}
+
+func findConversation(t *testing.T, h ufo.Harness, uid string) ufo.Conversation {
+	t.Helper()
+	conversation, err := h.FindConversation(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("FindConversation(%q): %v", uid, err)
+	}
+	return conversation
 }
 
 func newConversation(t *testing.T, h ufo.Harness) ufo.Conversation {

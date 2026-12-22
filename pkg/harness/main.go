@@ -10,6 +10,12 @@ import (
 // ErrConversationBusy indicates that the conversation already has a turn in progress.
 var ErrConversationBusy = errors.New("ufo: conversation busy")
 
+// ErrConversationNotFound indicates that no conversation has the requested UID.
+var ErrConversationNotFound = errors.New("ufo: conversation not found")
+
+// ErrConversationLookupUnavailable indicates that the store does not support conversation lookup.
+var ErrConversationLookupUnavailable = errors.New("ufo: store does not support conversation lookup")
+
 // ErrTurnCanceled is the outcome of an explicit turn cancellation.
 var ErrTurnCanceled = errors.New("ufo: turn canceled")
 
@@ -32,8 +38,10 @@ type Harness interface {
 	// Conversation creates an empty conversation with a newly allocated UID.
 	// A read-only harness returns ErrReadOnly.
 	Conversation(ctx context.Context) (Conversation, error)
-	// GetConversation returns a handle for uid without reading or writing conversation data.
-	GetConversation(uid string) Conversation
+	// FindConversation returns a handle to an existing conversation, even if it has no turns.
+	// It returns ErrConversationNotFound for unknown UIDs or
+	// ErrConversationLookupUnavailable if the store does not support lookup.
+	FindConversation(ctx context.Context, uid string) (Conversation, error)
 	// Close stops new store operations, drains accepted turns and active store calls,
 	// then runs provider cleanup. Canceling ctx only stops waiting for shutdown.
 	Close(ctx context.Context) error
@@ -251,6 +259,13 @@ type HistoryStore interface {
 	// History returns a snapshot of the conversation's completed turns in storage order.
 	// A conversation with no completed turns returns an empty history without an error.
 	History(ctx context.Context, conversationID string) ([]HistoryTurn, error)
+}
+
+// ConversationLookupStore is an optional capability for writable and read-only stores.
+// Implementations must support concurrent calls.
+type ConversationLookupStore interface {
+	// ConversationExists reports whether uid identifies a stored conversation.
+	ConversationExists(ctx context.Context, uid string) (bool, error)
 }
 
 // Store records turn acceptance and outcomes. Implementations must support concurrent calls.

@@ -49,6 +49,8 @@ type (
 	SQLiteStore           = sqlite.Store
 )
 
+type ConversationLookupStore = harness.ConversationLookupStore
+
 const (
 	ToolCallSucceeded = harness.ToolCallSucceeded
 	ToolCallFailed    = harness.ToolCallFailed
@@ -61,6 +63,9 @@ var (
 	ErrHarnessClosed        = harness.ErrHarnessClosed
 	ErrLivePartsUnavailable = harness.ErrLivePartsUnavailable
 	ErrTurnEventsLagged     = harness.ErrTurnEventsLagged
+
+	ErrConversationNotFound          = harness.ErrConversationNotFound
+	ErrConversationLookupUnavailable = harness.ErrConversationLookupUnavailable
 )
 
 // NewReadOnlySQLiteStore opens an existing database without initializing the schema.

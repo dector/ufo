@@ -28,11 +28,14 @@ func (h *turnHarness) Conversation(ctx context.Context) (Conversation, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ufo: create conversation: %w", err)
 	}
-	return h.GetConversation(uid), nil
+	return turnConversation{harness: h, id: uid}, nil
 }
 
-func (h *turnHarness) GetConversation(uid string) Conversation {
-	return turnConversation{harness: h, id: uid}
+func (h *turnHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
+	if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
+		return nil, err
+	}
+	return turnConversation{harness: h, id: uid}, nil
 }
 
 func (h *turnHarness) History(ctx context.Context, conversationID string) ([]HistoryTurn, error) {

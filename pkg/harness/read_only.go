@@ -13,8 +13,11 @@ func (h *readOnlyHarness) Conversation(context.Context) (Conversation, error) {
 	return nil, ErrReadOnly
 }
 
-func (h *readOnlyHarness) GetConversation(uid string) Conversation {
-	return readOnlyConversation{id: uid}
+func (h *readOnlyHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
+	if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
+		return nil, err
+	}
+	return readOnlyConversation{id: uid}, nil
 }
 
 func (h *readOnlyHarness) History(ctx context.Context, conversationID string) ([]HistoryTurn, error) {
