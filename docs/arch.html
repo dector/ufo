@@ -116,12 +116,12 @@ thread := conversation.DefaultThread()</code></pre>
 
   <section id="tools">
     <h2>Tool selection and execution</h2>
-    <p>Register tool implementations with the runner. Select which ones a session or conversation may use through the harness API. A definition from <code>ufo/pkg/tools</code> has an internal ID, model-facing name, description, typed input schema, and handler. The host implementation uses the ID <code>ufo:read+host</code> and the model-facing name <code>Read</code>.</p>
-    <pre><code>read := tools.Read() <span class="go-comment">// import "ufo/pkg/tools"</span>
-session := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read)})
+    <p>Register tool implementations with the runner. Select which ones a session or conversation may use through the harness API. A definition from <code>ufo/pkg/tools</code> has an internal ID, model-facing name, description, typed input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host</code>) and <code>ListFiles</code> (<code>ufo:listfiles+host</code>).</p>
+    <pre><code>read, listFiles := tools.Read(), tools.ListFiles() <span class="go-comment">// import "ufo/pkg/tools"</span>
+session := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read, listFiles)})
 builder := session.ConversationBuilder()
-<span class="go-comment">// builder.Build(ctx) inherits the session's tools.</span>
-<span class="go-comment">// builder.WithTools(read).Build(ctx) replaces the session selection.</span>
+<span class="go-comment">// builder.Build(ctx) inherits both tools.</span>
+<span class="go-comment">// builder.WithTools(read).Build(ctx) selects only Read.</span>
 conversation, err := builder.WithNoTools().Build(ctx)</code></pre>
     <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs. In a runner, <code>ufo.ToolsFromContext(ctx)</code> returns the effective IDs. The harness does not own the registry or execute tools.</p>
     <p>The real demo resolves the selected IDs, then uses their definitions for a generated <code>&lt;tools&gt;</code> prompt section and OpenAI Responses tool declarations. It saves each call before running the tool and saves its result before sending it back to the model under the original call ID. The demo caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits.</p>
@@ -268,7 +268,7 @@ API_KEY=replace-me
 MODEL=replace-me
 REASONING=medium</code></pre>
     <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. The demo sets <code>MODEL</code> and optional <code>REASONING</code> on its session, not as harness defaults. The runner sends them as <code>model</code> and, when set, <code>reasoning.effort</code>. The real demo sets a session default of “You are a minimalistic AI-based assistant.” and sends the effective thread prompt as <code>instructions</code>.</p>
-    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The real demo enables <a href="tools/Read.md">host Read</a> by default. Try asking it to read a harmless UTF-8 test file by absolute path or by a path relative to the directory you launched the demo from. <strong>Read is not sandboxed:</strong> file contents can be sent to the model provider and saved in the transcript. Do not use credentials or sensitive files as fixtures.</p>
+    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The real demo enables <a href="tools/Read.md">Read</a> and <a href="tools/ListFiles.md">ListFiles</a> by default. Try asking it to list a directory with no path, then read a harmless UTF-8 file by relative or absolute path. Relative paths start at the directory you launched the demo from. <strong>Neither tool is sandboxed:</strong> file contents and directory listings can be sent to the model provider and saved in the transcript. Use only fixtures that are safe to share.</p>
     <p>The demo sends user and assistant messages from completed turns followed by the new message. It previews streamed assistant text on interactive terminals and prints saved tool summaries and replies. Press Ctrl+C during an active turn to request cancellation. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
     <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the conversation’s history.</p>
