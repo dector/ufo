@@ -18,6 +18,8 @@ import (
 //go:embed schema.sql
 var sqliteSchema string
 
+const sqliteSchemaVersion = 2
+
 type sqliteStore struct {
 	db *sql.DB
 }
@@ -37,7 +39,7 @@ type ReadOnlyStore interface {
 	Close() error
 }
 
-// NewReadOnly opens an existing SQLite database without creating it or migrating it.
+// NewReadOnly opens an existing SQLite database with the current schema.
 func NewReadOnly(path string) (ReadOnlyStore, error) {
 	dsn, err := fileDSN(path)
 	if err != nil {
@@ -48,9 +50,14 @@ func NewReadOnly(path string) (ReadOnlyStore, error) {
 		return nil, fmt.Errorf("ufo: open read-only SQLite: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ufo: open read-only SQLite: %w", err)
+	}
+	if version != sqliteSchemaVersion {
+		db.Close()
+		return nil, unsupportedSchemaVersion(version)
 	}
 	return readOnlyStore{store: &sqliteStore{db: db}}, nil
 }
@@ -59,8 +66,8 @@ type readOnlyStore struct {
 	store *sqliteStore
 }
 
-func (s readOnlyStore) History(ctx context.Context, sessionID string) ([]harness.HistoryTurn, error) {
-	return s.store.History(ctx, sessionID)
+func (s readOnlyStore) History(ctx context.Context, conversationID string) ([]harness.HistoryTurn, error) {
+	return s.store.History(ctx, conversationID)
 }
 
 func (s readOnlyStore) Close() error { return s.store.Close() }
@@ -117,35 +124,42 @@ func initSQLite(db *sql.DB) error {
 		return err
 	}
 	switch version {
+	case sqliteSchemaVersion:
+		return tx.Commit()
 	case 0:
-		if _, err := tx.Exec(sqliteSchema); err != nil {
+		// SQLite also reports version zero for populated databases with no version set.
+		var populated bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*')`).Scan(&populated); err != nil {
 			return err
 		}
-		// Before lifecycle tracking, every stored turn was already completed.
-		if _, err := tx.Exec(`
-			ALTER TABLE turns ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'
-				CHECK (status IN ('accepted', 'running', 'completed', 'failed', 'interrupted'));
-			ALTER TABLE turns ADD COLUMN failure TEXT;
-			PRAGMA user_version = 1;
-		`); err != nil {
-			return err
+		if populated {
+			return unsupportedSchemaVersion(version)
 		}
-	case 1:
 	default:
-		return fmt.Errorf("unsupported schema version %d", version)
+		return unsupportedSchemaVersion(version)
+	}
+	if _, err := tx.Exec(sqliteSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", sqliteSchemaVersion)); err != nil {
+		return err
 	}
 	return tx.Commit()
+}
+
+func unsupportedSchemaVersion(version int) error {
+	return fmt.Errorf("unsupported SQLite schema version %d (want %d); use a new database file", version, sqliteSchemaVersion)
 }
 
 func (s *sqliteStore) Close() error {
 	return s.db.Close()
 }
 
-func (s *sqliteStore) CreateSession(ctx context.Context) (string, error) {
+func (s *sqliteStore) CreateConversation(ctx context.Context) (string, error) {
 	return insertUID(func(id string) error {
 		var saved string
 		return s.db.QueryRowContext(ctx, `
-			INSERT INTO sessions(uid) VALUES (?) ON CONFLICT(uid) DO NOTHING RETURNING uid`, id).Scan(&saved)
+			INSERT INTO conversations(uid) VALUES (?) ON CONFLICT(uid) DO NOTHING RETURNING uid`, id).Scan(&saved)
 	})
 }
 
@@ -165,11 +179,11 @@ func insertUID(insert func(string) error) (string, error) {
 	return "", errors.New("ufo: unable to allocate a unique UID")
 }
 
-func (s *sqliteStore) AcceptTurn(ctx context.Context, sessionUID, input string) (string, error) {
+func (s *sqliteStore) AcceptTurn(ctx context.Context, conversationUID, input string) (string, error) {
 	return insertUID(func(id string) error {
 		result, err := s.db.ExecContext(ctx, `
-			INSERT INTO turns(uid, session_uid, input, status) VALUES (?, ?, ?, 'accepted')
-			ON CONFLICT(uid) DO NOTHING`, id, sessionUID, input)
+			INSERT INTO turns(uid, conversation_uid, input, status) VALUES (?, ?, ?, 'accepted')
+			ON CONFLICT(uid) DO NOTHING`, id, conversationUID, input)
 		if err != nil {
 			return err
 		}
@@ -230,7 +244,7 @@ func (s *sqliteStore) CompleteTurn(ctx context.Context, turnUID string, steps []
 	return tx.Commit()
 }
 
-func (s *sqliteStore) AppendTurn(ctx context.Context, sessionUID string, turn harness.CompletedTurn) error {
+func (s *sqliteStore) AppendTurn(ctx context.Context, conversationUID string, turn harness.CompletedTurn) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -240,8 +254,8 @@ func (s *sqliteStore) AppendTurn(ctx context.Context, sessionUID string, turn ha
 	var seq int64
 	if _, err := insertUID(func(id string) error {
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO turns(uid, session_uid, input, status) VALUES (?, ?, ?, 'completed')
-			ON CONFLICT(uid) DO NOTHING RETURNING seq`, id, sessionUID, turn.Input).Scan(&seq)
+			INSERT INTO turns(uid, conversation_uid, input, status) VALUES (?, ?, ?, 'completed')
+			ON CONFLICT(uid) DO NOTHING RETURNING seq`, id, conversationUID, turn.Input).Scan(&seq)
 	}); err != nil {
 		return err
 	}
@@ -363,7 +377,7 @@ func (s *sqliteStore) ReadTurnParts(ctx context.Context, turnUID string, afterPo
 	return parts, rows.Err()
 }
 
-func (s *sqliteStore) History(ctx context.Context, sessionUID string) ([]harness.HistoryTurn, error) {
+func (s *sqliteStore) History(ctx context.Context, conversationUID string) ([]harness.HistoryTurn, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.uid, t.input, s.position, s.kind, s.assistant_text,
 		       s.call_uid, s.result_status, s.result_summary, s.result_output,
@@ -371,8 +385,8 @@ func (s *sqliteStore) History(ctx context.Context, sessionUID string) ([]harness
 		  FROM turns t
 		  LEFT JOIN turn_steps s ON s.turn_seq = t.seq
 		  LEFT JOIN tool_calls c ON c.turn_seq = s.turn_seq AND c.step_pos = s.position
-		 WHERE t.session_uid = ? AND t.status = 'completed'
-		 ORDER BY t.seq, s.position, c.call_pos`, sessionUID)
+		 WHERE t.conversation_uid = ? AND t.status = 'completed'
+		 ORDER BY t.seq, s.position, c.call_pos`, conversationUID)
 	if err != nil {
 		return nil, err
 	}

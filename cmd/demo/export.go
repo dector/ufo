@@ -9,9 +9,9 @@ import (
 	"ufo"
 )
 
-type sessionExport struct {
-	SessionID string       `json:"session_id"`
-	Turns     []exportTurn `json:"turns"`
+type conversationExport struct {
+	ConversationID string       `json:"conversation_id"`
+	Turns          []exportTurn `json:"turns"`
 }
 
 type exportTurn struct {
@@ -36,12 +36,12 @@ type exportToolCall struct {
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
-func exportSession(ctx context.Context, out io.Writer, source ufo.HistoryStore, sessionID string) error {
-	history, err := source.History(ctx, sessionID)
+func exportConversation(ctx context.Context, out io.Writer, source ufo.HistoryStore, conversationID string) error {
+	history, err := source.History(ctx, conversationID)
 	if err != nil {
 		return err
 	}
-	export := sessionExport{SessionID: sessionID, Turns: make([]exportTurn, 0, len(history))}
+	export := conversationExport{ConversationID: conversationID, Turns: make([]exportTurn, 0, len(history))}
 	for _, turn := range history {
 		entry := exportTurn{ID: turn.UID, Input: turn.Input, Steps: make([]exportStep, 0, len(turn.Steps))}
 		for _, step := range turn.Steps {

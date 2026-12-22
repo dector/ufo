@@ -18,8 +18,8 @@ import (
 type chatState uint8
 
 const (
-	noThread chatState = iota
-	threadReady
+	noConversation chatState = iota
+	conversationReady
 	turnRunning
 )
 
@@ -55,18 +55,18 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 	defer harness.Close(context.WithoutCancel(ctx))
 
 	scanner := bufio.NewScanner(in)
-	state := noThread
-	var threadID string
-	var session ufo.Session
+	state := noConversation
+	var conversationID string
+	var conversation ufo.Conversation
 	var pending ufo.LiveTurn
 
 	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, Ctrl+C to cancel an active turn, or Ctrl+D to exit.\n", title)
 	for {
 		switch state {
-		case noThread:
+		case noConversation:
 			fmt.Fprint(out, "[/new] > ")
-		case threadReady:
-			fmt.Fprintf(out, "[%s] > ", threadID)
+		case conversationReady:
+			fmt.Fprintf(out, "[%s] > ", conversationID)
 		case turnRunning:
 			err := showTurn(ctx, out, pending, replyLabel, real)
 			if err == ufo.ErrTurnCanceled {
@@ -75,7 +75,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 				fmt.Fprintln(out, "Error:", err)
 			}
 			pending = nil
-			state = threadReady
+			state = conversationReady
 			continue
 		}
 
@@ -86,32 +86,32 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		input := scanner.Text()
 		switch command := strings.TrimSpace(input); {
 		case command == "":
-		case state == noThread && command == "/new":
-			created, err := harness.Session(ctx)
+		case state == noConversation && command == "/new":
+			created, err := harness.Conversation(ctx)
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue
 			}
-			session = created
-			threadID = session.UID()
-			state = threadReady
-			fmt.Fprintf(out, "Opened %s. Send a message or use /close.\n", threadID)
-		case state == threadReady && command == "/export":
-			if err := exportSession(ctx, out, harness, threadID); err != nil {
+			conversation = created
+			conversationID = conversation.UID()
+			state = conversationReady
+			fmt.Fprintf(out, "Opened %s. Send a message or use /close.\n", conversationID)
+		case state == conversationReady && command == "/export":
+			if err := exportConversation(ctx, out, harness, conversationID); err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
-		case state == threadReady && command == "/close":
-			fmt.Fprintf(out, "Closed %s.\n", threadID)
-			session = nil
-			state = noThread
-		case state == noThread:
+		case state == conversationReady && command == "/close":
+			fmt.Fprintf(out, "Closed %s.\n", conversationID)
+			conversation = nil
+			state = noConversation
+		case state == noConversation:
 			fmt.Fprintln(out, "No open thread. Use /new first.")
 		case command == "/new":
 			fmt.Fprintln(out, "A thread is already open. Use /close first.")
 		case strings.HasPrefix(command, "/"):
 			fmt.Fprintln(out, "Unknown command. Use /export to print completed turns or /close to end this thread.")
 		default:
-			turn, err := session.TrySubmit(ctx, input).LiveTurn()
+			turn, err := conversation.TrySubmit(ctx, input).LiveTurn()
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue

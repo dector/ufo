@@ -27,7 +27,7 @@ func (h *fakeHarness) Close(context.Context) error {
 	return nil
 }
 
-func (h *fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
+func (h *fakeHarness) Conversation(ctx context.Context) (ufo.Conversation, error) {
 	if h.closed.Load() {
 		return nil, ufo.ErrHarnessClosed
 	}
@@ -38,13 +38,13 @@ func (h *fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return h.GetSession(id), nil
+	return h.GetConversation(id), nil
 }
 
-func (h *fakeHarness) GetSession(id string) ufo.Session {
-	logger := h.logger.With("session_id", id)
-	logger.Info("fake harness: session requested")
-	return fakeSession{logger: logger, id: id, harness: h}
+func (h *fakeHarness) GetConversation(id string) ufo.Conversation {
+	logger := h.logger.With("conversation_id", id)
+	logger.Info("fake harness: conversation requested")
+	return fakeConversation{logger: logger, id: id, harness: h}
 }
 
 func (h *fakeHarness) History(ctx context.Context, _ string) ([]ufo.HistoryTurn, error) {
@@ -54,15 +54,15 @@ func (h *fakeHarness) History(ctx context.Context, _ string) ([]ufo.HistoryTurn,
 	return nil, ctx.Err()
 }
 
-type fakeSession struct {
+type fakeConversation struct {
 	logger  *slog.Logger
 	id      string
 	harness *fakeHarness
 }
 
-func (s fakeSession) UID() string { return s.id }
+func (s fakeConversation) UID() string { return s.id }
 
-func (s fakeSession) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
+func (s fakeConversation) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
 	if s.harness.closed.Load() {
 		return fakeSubmitResult{err: ufo.ErrHarnessClosed}
 	}
@@ -82,7 +82,7 @@ type fakeSubmitResult struct {
 	err  error
 }
 
-func (fakeSubmitResult) IsSessionBusy() bool { return false }
+func (fakeSubmitResult) IsConversationBusy() bool { return false }
 
 func (r fakeSubmitResult) Turn() (ufo.Turn, error) { return r.turn, r.err }
 

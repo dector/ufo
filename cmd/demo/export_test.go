@@ -20,26 +20,26 @@ func TestChatExport(t *testing.T) {
 	if len(chunks) != 3 {
 		t.Fatalf("expected two pretty-printed exports, got:\n%s", &out)
 	}
-	decode := func(chunk string) sessionExport {
+	decode := func(chunk string) conversationExport {
 		t.Helper()
-		var session sessionExport
-		if err := json.NewDecoder(strings.NewReader("{\n" + chunk)).Decode(&session); err != nil {
+		var conversation conversationExport
+		if err := json.NewDecoder(strings.NewReader("{\n" + chunk)).Decode(&conversation); err != nil {
 			t.Fatal(err)
 		}
-		return session
+		return conversation
 	}
 	empty := decode(chunks[1])
-	if empty.SessionID == "" || empty.Turns == nil || len(empty.Turns) != 0 {
-		t.Fatalf("empty export = %+v, want a session ID and an empty array of turns", empty)
+	if empty.ConversationID == "" || empty.Turns == nil || len(empty.Turns) != 0 {
+		t.Fatalf("empty export = %+v, want a conversation ID and an empty array of turns", empty)
 	}
 
-	session := decode(chunks[2])
-	if session.SessionID != empty.SessionID || len(session.Turns) != 2 {
-		t.Fatalf("export = %+v, want the same session with two turns", session)
+	conversation := decode(chunks[2])
+	if conversation.ConversationID != empty.ConversationID || len(conversation.Turns) != 2 {
+		t.Fatalf("export = %+v, want the same conversation with two turns", conversation)
 	}
-	first, second := session.Turns[0], session.Turns[1]
+	first, second := conversation.Turns[0], conversation.Turns[1]
 	if first.Input != "how are you" || second.Input != "hello" || first.ID == "" || second.ID == "" || first.ID == second.ID {
-		t.Fatalf("unexpected exported turns: %+v", session.Turns)
+		t.Fatalf("unexpected exported turns: %+v", conversation.Turns)
 	}
 	if len(first.Steps) != 3 {
 		t.Fatalf("first turn steps = %+v, want a tool request, result, and reply", first.Steps)

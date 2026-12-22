@@ -9,7 +9,7 @@ type (
 	Harness               = harness.Harness
 	HistoryStore          = harness.HistoryStore
 	ReadOnlySQLiteStore   = sqlite.ReadOnlyStore
-	Session               = harness.Session
+	Conversation          = harness.Conversation
 	SubmitResult          = harness.SubmitResult
 	Turn                  = harness.Turn
 	CancelableTurn        = harness.CancelableTurn
@@ -55,7 +55,7 @@ const (
 )
 
 var (
-	ErrSessionBusy          = harness.ErrSessionBusy
+	ErrConversationBusy     = harness.ErrConversationBusy
 	ErrTurnCanceled         = harness.ErrTurnCanceled
 	ErrReadOnly             = harness.ErrReadOnly
 	ErrHarnessClosed        = harness.ErrHarnessClosed
@@ -63,7 +63,7 @@ var (
 	ErrTurnEventsLagged     = harness.ErrTurnEventsLagged
 )
 
-// NewReadOnlySQLiteStore opens an existing database without creating or migrating it.
+// NewReadOnlySQLiteStore opens an existing database with the current schema.
 func NewReadOnlySQLiteStore(path string) (ReadOnlySQLiteStore, error) {
 	return sqlite.NewReadOnly(path)
 }
@@ -73,7 +73,7 @@ func NewInMemoryStore() (InMemoryStore, error) {
 	return sqlite.NewInMemory()
 }
 
-// NewSQLiteStore opens or creates a SQLite database at path.
+// NewSQLiteStore opens or creates a SQLite database at path. It rejects older schemas.
 // Callers must ensure that only one writable harness uses the database at a time.
 func NewSQLiteStore(path string) (SQLiteStore, error) {
 	return sqlite.New(path)

@@ -9,28 +9,28 @@ type readOnlyHarness struct {
 
 func (h *readOnlyHarness) IsReadOnly() bool { return true }
 
-func (h *readOnlyHarness) Session(context.Context) (Session, error) {
+func (h *readOnlyHarness) Conversation(context.Context) (Conversation, error) {
 	return nil, ErrReadOnly
 }
 
-func (h *readOnlyHarness) GetSession(uid string) Session {
-	return readOnlySession{id: uid}
+func (h *readOnlyHarness) GetConversation(uid string) Conversation {
+	return readOnlyConversation{id: uid}
 }
 
-func (h *readOnlyHarness) History(ctx context.Context, sessionID string) ([]HistoryTurn, error) {
+func (h *readOnlyHarness) History(ctx context.Context, conversationID string) ([]HistoryTurn, error) {
 	if err := h.begin(); err != nil {
 		return nil, err
 	}
 	defer h.end()
-	return h.store.History(ctx, sessionID)
+	return h.store.History(ctx, conversationID)
 }
 
-type readOnlySession struct {
+type readOnlyConversation struct {
 	id string
 }
 
-func (s readOnlySession) UID() string { return s.id }
+func (s readOnlyConversation) UID() string { return s.id }
 
-func (s readOnlySession) TrySubmit(context.Context, string) SubmitResult {
+func (s readOnlyConversation) TrySubmit(context.Context, string) SubmitResult {
 	return submission{err: ErrReadOnly}
 }

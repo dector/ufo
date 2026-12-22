@@ -33,9 +33,9 @@ func toolThen(afterResult func() error) streamingRunnerFunc {
 	}
 }
 
-func submitLiveTurn(t *testing.T, session ufo.Session) ufo.LiveTurn {
+func submitLiveTurn(t *testing.T, conversation ufo.Conversation) ufo.LiveTurn {
 	t.Helper()
-	turn, err := session.TrySubmit(t.Context(), "Summarize the report").LiveTurn()
+	turn, err := conversation.TrySubmit(t.Context(), "Summarize the report").LiveTurn()
 	if err != nil {
 		t.Fatalf("LiveTurn() error = %v", err)
 	}
@@ -58,7 +58,7 @@ func TestPartsIterYieldsSavedToolBeforeTurnFinishes(t *testing.T) {
 			finish.Wait()
 			return nil
 		})
-		turn := submitLiveTurn(t, newSession(t, buildHarness(t, runner, store)))
+		turn := submitLiveTurn(t, newConversation(t, buildHarness(t, runner, store)))
 
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -87,7 +87,7 @@ func TestPartsIterYieldsSavedToolBeforeTurnFinishes(t *testing.T) {
 
 func TestPartsIterIncludesPartsSavedBeforeReading(t *testing.T) {
 	runner := toolThen(func() error { return nil })
-	turn := submitLiveTurn(t, newSession(t, buildHarness(t, runner, newMemoryStore(t))))
+	turn := submitLiveTurn(t, newConversation(t, buildHarness(t, runner, newMemoryStore(t))))
 	expectReply(t, turn, "Here is the summary")
 
 	var got []ufo.SavedPart
@@ -109,8 +109,8 @@ func TestPartsIterIncludesPartsSavedBeforeReading(t *testing.T) {
 func TestPartsIterYieldsSavedProgressBeforeTurnError(t *testing.T) {
 	failure := errors.New("runner failed after tool finished")
 	store := newMemoryStore(t)
-	session := newSession(t, buildHarness(t, toolThen(func() error { return failure }), store))
-	turn := submitLiveTurn(t, session)
+	conversation := newConversation(t, buildHarness(t, toolThen(func() error { return failure }), store))
+	turn := submitLiveTurn(t, conversation)
 
 	var parts []ufo.SavedPart
 	var errs []error
@@ -130,7 +130,7 @@ func TestPartsIterYieldsSavedProgressBeforeTurnError(t *testing.T) {
 	if len(errs) != 1 || !errors.Is(errs[0], failure) {
 		t.Fatalf("iterator errors = %v, want just %v", errs, failure)
 	}
-	history, err := store.History(t.Context(), session.UID())
+	history, err := store.History(t.Context(), conversation.UID())
 	if err != nil || len(history) != 0 {
 		t.Fatalf("History() = (%#v, %v), want an empty history", history, err)
 	}

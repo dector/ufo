@@ -98,7 +98,7 @@
     <figure>
       <svg class="diagram" viewBox="0 0 460 352" role="img" aria-labelledby="turn-title turn-desc">
         <title id="turn-title">Stored turn states</title>
-        <desc id="turn-desc">A busy session or a submission error rejects the input without starting the runner. Otherwise the harness stores the input and turn UID as accepted. It records running before calling the runner. A streaming runner can save steps while running. The harness saves the final reply with the completed state, or records failed on error. An accepted turn can also fail before the runner starts.</desc>
+        <desc id="turn-desc">A busy conversation or a submission error rejects the input without starting the runner. Otherwise the harness stores the input and turn UID as accepted. It records running before calling the runner. A streaming runner can save steps while running. The harness saves the final reply with the completed state, or records failed on error. An accepted turn can also fail before the runner starts.</desc>
         <defs>
           <marker id="turn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
@@ -132,19 +132,19 @@
     </figure>
     <h3>What the built harness does</h3>
     <ul>
-      <li><code>h.Session(ctx)</code> creates an empty session. Keep <code>session.UID()</code> to reopen the same thread with <code>h.GetSession(uid)</code>. Getting a handle does not validate the UID; submitting to an unknown session fails when the store tries to accept the turn.</li>
-      <li><code>TrySubmit</code> reserves the session and calls <code>Store.AcceptTurn</code> before starting background work. <code>SubmitResult.Turn()</code> and <code>SubmitResult.LiveTurn()</code> return handles to the same turn with the same stable <code>UID()</code>. If the session is busy in this harness, the input is neither queued nor saved, and both methods return <code>ufo.ErrSessionBusy</code>.</li>
+      <li><code>h.Conversation(ctx)</code> creates an empty conversation. Keep <code>conversation.UID()</code> to reopen the same conversation with <code>h.GetConversation(uid)</code>. Getting a handle does not validate the UID; submitting to an unknown conversation fails when the store tries to accept the turn.</li>
+      <li><code>TrySubmit</code> reserves the conversation and calls <code>Store.AcceptTurn</code> before starting background work. <code>SubmitResult.Turn()</code> and <code>SubmitResult.LiveTurn()</code> return handles to the same turn with the same stable <code>UID()</code>. If the conversation is busy in this harness, the input is neither queued nor saved, and both methods return <code>ufo.ErrConversationBusy</code>.</li>
       <li>The harness reads only completed history and passes it to the runner separately from the current input. It calls <code>Store.StartTurn</code> before invoking the runner. If either step fails, the runner is not called.</li>
       <li><code>Runner.Run</code> returns all steps at once. With a <code>PartsStore</code> and a <code>StreamingRunner</code>, the runner instead passes each step to a save callback and returns the final reply separately. The harness does not execute tools. <code>Store.CompleteTurn</code> saves the remaining steps and the completed state in one transaction. If a turn fails, the harness tries to record the failure with <code>Store.FailTurn</code>; already committed steps remain stored.</li>
-      <li>The session stays busy through finalization. <code>Wait</code> returns the saved reply or an error. Canceling the submission context after acceptance does not stop the turn. Canceling the wait context stops only that wait.</li>
-      <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls. <code>Store.AppendTurn</code> remains available for saving an already completed turn directly.</li>
+      <li>The conversation stays busy through finalization. <code>Wait</code> returns the saved reply or an error. Canceling the submission context after acceptance does not stop the turn. Canceling the wait context stops only that wait.</li>
+      <li>Different conversations can run at the same time. Custom runners and stores must support concurrent calls. <code>Store.AppendTurn</code> remains available for saving an already completed turn directly.</li>
     </ul>
     <h3>Cancel an active turn</h3>
-    <p>Turn handles from the writable harness implement the optional <code>ufo.CancelableTurn</code> interface. Call <code>Cancel()</code> to signal the runner through its context. Cancel returns without waiting and does nothing once finalization starts. The session stays busy until the runner returns and finalization finishes. Runners should honor context cancellation; UFO cannot force them to stop or undo tool actions that already happened.</p>
+    <p>Turn handles from the writable harness implement the optional <code>ufo.CancelableTurn</code> interface. Call <code>Cancel()</code> to signal the runner through its context. Cancel returns without waiting and does nothing once finalization starts. The conversation stays busy until the runner returns and finalization finishes. Runners should honor context cancellation; UFO cannot force them to stop or undo tool actions that already happened.</p>
     <p>If cancellation wins, <code>Wait</code> reports an error matching <code>ufo.ErrTurnCanceled</code>, and live subscribers receive <code>TurnFailed</code> with that error. <code>PartsIter</code> drains saved parts before reporting it. The store records the turn as failed with a cancellation reason; already committed steps remain stored and the canceled turn is not included in completed history.</p>
     <h3>Read finished parts as they are saved</h3>
     <p><code>LiveTurn.PartsIter(ctx)</code> reads from the beginning of the same stored transcript, then waits for more parts. It yields assistant text and tool calls paired with their results, not tool declarations on their own or partial tokens. The iterator ends after draining the saved parts; it reports a turn failure or read error through the loop. Breaking or canceling the iterator does not cancel the turn. On SQLite, ordinary runners still work, but their parts appear only after completion. A custom store without <code>PartsStore</code> can still serve <code>Wait</code>, but does not support saved-part iteration.</p>
-    <pre><code>turn, err := session.TrySubmit(ctx, text).LiveTurn()
+    <pre><code>turn, err := conversation.TrySubmit(ctx, text).LiveTurn()
 <span class="go-keyword">if</span> err != nil {
     <span class="go-keyword">return</span> err
 }
@@ -184,12 +184,12 @@
   </section>
 
   <section id="storage">
-    <h2>Session storage</h2>
-    <p>Choose <code>WithSQLiteStore(path)</code> for a file-backed database or <code>WithInMemoryStore()</code> for a fresh private database. The last store option wins, and <code>Build()</code> opens it. Keep the database file and session UID to read completed history or submit a new turn after restarting. The in-memory store loses its contents when closed.</p>
+    <h2>Conversation storage</h2>
+    <p>Choose <code>WithSQLiteStore(path)</code> for a file-backed database or <code>WithInMemoryStore()</code> for a fresh private database. The last store option wins, and <code>Build()</code> opens it. Keep the database file and conversation UID to read completed history or submit a new turn after restarting. The in-memory store loses its contents when closed.</p>
     <p><code>WithStoreProvider(fn)</code> lets you supply a custom store. The builder passes its final mode in <code>StoreArgs.ReadOnly</code>. The provider must honor that mode and can return a cleanup function for resources it opened. The standalone SQLite constructors remain available for callers that manage stores directly.</p>
-    <p>Use <code>ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().Build()</code> to observe an existing database without creating or migrating it. A read-only harness needs no runner, does not recover work, and rejects session creation and turn submission with <code>ErrReadOnly</code>. Both modes expose completed transcripts through <code>Harness.History(ctx, sessionUID)</code>. A fresh <code>WithInMemoryStore()</code> cannot be built in read-only mode.</p>
+    <p>Use <code>ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().Build()</code> to observe an existing database without creating or migrating it. A read-only harness needs no runner, does not recover work, and rejects conversation creation and turn submission with <code>ErrReadOnly</code>. Both modes expose completed transcripts through <code>Harness.History(ctx, conversationUID)</code>. A fresh <code>WithInMemoryStore()</code> cannot be built in read-only mode.</p>
     <p>Call <code>Harness.Close(ctx)</code> at shutdown. It stops new store operations, waits for accepted turns and in-progress store calls, and runs provider cleanup once. Canceling the context stops waiting, not shutdown or the accepted work. Call <code>Close</code> again to wait for the result.</p>
-    <p>SQLite stores threads in <code>sessions</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Session and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. A writable SQLite open upgrades existing databases in place and treats their saved transcripts as completed. Both store variants track the same states, but only the file-backed store preserves them across process exits.</p>
+    <p>SQLite stores conversations in <code>conversations</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Conversation and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. Older SQLite schemas are not migrated and are rejected by both writable and read-only opens. Use a new database file. Both store variants track the same states, but only the file-backed store preserves them across process exits.</p>
   </section>
 
   <section id="limits">
@@ -217,7 +217,7 @@ REASONING=medium</code></pre>
     <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. <code>REASONING</code> is optional and is sent as <code>reasoning.effort</code> when set.</p>
     <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The demo's <code>LlmRunner</code> sends the user and assistant messages from completed turns in that thread, followed by the new message. On an interactive terminal, it previews text as the backend sends it, then replaces the preview with the saved reply. Redirected output contains only the final reply and lifecycle messages. Press Ctrl+C during an active turn to request cancellation and return to the same thread once it finishes. The demo doesn't run tools in real mode. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
-    <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the session’s history.</p>
+    <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the conversation’s history.</p>
     <pre><code><span class="go-keyword">package</span> main
 
 <span class="go-keyword">import</span> (
@@ -240,13 +240,13 @@ REASONING=medium</code></pre>
     }
     <span class="go-keyword">defer</span> h.Close(ctx)
 
-    session, err := h.Session(ctx)
+    conversation, err := h.Conversation(ctx)
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
 
     <span class="go-comment">// Submission errors are separate from turn execution errors.</span>
-    turn, err := session.TrySubmit(ctx, <span class="go-string">"Hello!"</span>).Turn()
+    turn, err := conversation.TrySubmit(ctx, <span class="go-string">"Hello!"</span>).Turn()
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
@@ -255,7 +255,7 @@ REASONING=medium</code></pre>
         log.Fatal(err)
     }
 
-    history, err := h.History(ctx, session.UID())
+    history, err := h.History(ctx, conversation.UID())
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
@@ -298,7 +298,7 @@ REASONING=medium</code></pre>
     },
 }, nil</code></pre>
     <h3>Build and use a harness from your own code</h3>
-    <p>This example uses a file-backed store and an echo runner. Create a new thread with <code>h.Session(ctx)</code> and keep its UID. Pass that UID to <code>ask</code> to use the same thread, even after reopening the database. Reuse one writable harness across requests to share busy-session tracking, and call <code>h.Close(ctx)</code> at shutdown.</p>
+    <p>This example uses a file-backed store and an echo runner. Create a new conversation with <code>h.Conversation(ctx)</code> and keep its UID. Pass that UID to <code>ask</code> to use the same conversation, even after reopening the database. Reuse one writable harness across requests to enforce one active turn per conversation, and call <code>h.Close(ctx)</code> at shutdown.</p>
     <pre><code><span class="go-keyword">package</span> example
 
 <span class="go-keyword">import</span> (
@@ -317,11 +317,11 @@ REASONING=medium</code></pre>
     <span class="go-keyword">return</span> ufo.NewBuilder().WithSQLiteStore(path).WithRunner(echoRunner{}).Build()
 }
 
-<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, h ufo.Harness, sessionUID, text string) (string, error) {
-    result := h.GetSession(sessionUID).TrySubmit(submitCtx, text)
-    <span class="go-keyword">if</span> result.IsSessionBusy() {
+<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, h ufo.Harness, conversationUID, text string) (string, error) {
+    result := h.GetConversation(conversationUID).TrySubmit(submitCtx, text)
+    <span class="go-keyword">if</span> result.IsConversationBusy() {
         <span class="go-comment">// The input was not queued; the caller decides whether to retry.</span>
-        <span class="go-keyword">return</span> <span class="go-string">""</span>, ufo.ErrSessionBusy
+        <span class="go-keyword">return</span> <span class="go-string">""</span>, ufo.ErrConversationBusy
     }
     turn, err := result.Turn()
     <span class="go-keyword">if</span> err != nil {

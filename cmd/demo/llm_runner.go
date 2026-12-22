@@ -51,16 +51,16 @@ type responseReasoning struct {
 
 var _ ufo.EventRunner = LlmRunner{}
 
-func (r LlmRunner) Run(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
-	step, err := r.RunStreaming(ctx, sessionID, input, history, nil)
+func (r LlmRunner) Run(ctx context.Context, conversationID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
+	step, err := r.RunStreaming(ctx, conversationID, input, history, nil)
 	if err != nil {
 		return ufo.RunResult{}, err
 	}
 	return ufo.RunResult{Steps: []ufo.TurnStep{step}}, nil
 }
 
-func (r LlmRunner) RunStreaming(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
-	return r.RunWithEvents(ctx, sessionID, input, history, save, nil)
+func (r LlmRunner) RunStreaming(ctx context.Context, conversationID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
+	return r.RunWithEvents(ctx, conversationID, input, history, save, nil)
 }
 
 func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, history []ufo.HistoryTurn, _ func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {

@@ -28,7 +28,7 @@ func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 	})
 	h := buildHarness(t, runner, newMemoryStore(t))
 
-	one, two := newSession(t, h).UID(), newSession(t, h).UID()
+	one, two := newConversation(t, h).UID(), newConversation(t, h).UID()
 	for _, tc := range []struct {
 		id, input, reply string
 		prior            []ufo.HistoryTurn
@@ -43,7 +43,7 @@ func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 			{Input: "I'm back", Steps: assistantSteps("OK")},
 		}},
 	} {
-		turn := acceptedTurn(t, h.GetSession(tc.id).TrySubmit(ctx, tc.input))
+		turn := acceptedTurn(t, h.GetConversation(tc.id).TrySubmit(ctx, tc.input))
 		expectReply(t, turn, tc.reply)
 		got := <-seen
 		if !slices.EqualFunc(got, tc.prior, func(a, b ufo.HistoryTurn) bool {
@@ -63,7 +63,7 @@ func (s historyReadStore) History(ctx context.Context, id string) ([]ufo.History
 	return s.read(ctx, id)
 }
 
-func TestHistoryReadFailureSkipsRunnerAndReleasesSession(t *testing.T) {
+func TestHistoryReadFailureSkipsRunnerAndReleasesConversation(t *testing.T) {
 	ctx := context.Background()
 	failure := errors.New("test history error")
 	store := newMemoryStore(t)
@@ -79,19 +79,19 @@ func TestHistoryReadFailureSkipsRunnerAndReleasesSession(t *testing.T) {
 		runs <- input
 		return "OK", nil
 	}), reads)
-	session := newSession(t, h)
+	conversation := newConversation(t, h)
 
-	turn := acceptedTurn(t, session.TrySubmit(ctx, "first"))
+	turn := acceptedTurn(t, conversation.TrySubmit(ctx, "first"))
 	if reply, err := turn.Wait(ctx); reply != "" || !errors.Is(err, failure) {
 		t.Fatalf("Wait() = (%q, %v), want an empty reply and the history error", reply, err)
 	}
 	expectNoCall(t, runs, "runner call after history read failed")
-	if history, err := store.History(ctx, session.UID()); err != nil || len(history) != 0 {
+	if history, err := store.History(ctx, conversation.UID()); err != nil || len(history) != 0 {
 		t.Fatalf("History() = (%+v, %v), want an empty history", history, err)
 	}
 
 	failRead = false
-	turn = acceptedTurn(t, session.TrySubmit(ctx, "retry"))
+	turn = acceptedTurn(t, conversation.TrySubmit(ctx, "retry"))
 	expectReply(t, turn, "OK")
 	expectCall(t, runs, "retry")
 }

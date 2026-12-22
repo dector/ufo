@@ -27,7 +27,7 @@ func (f eventRunnerFunc) RunWithEvents(_ context.Context, _, _ string, _ []ufo.H
 
 func submitEventTurn(t *testing.T, runner eventRunnerFunc, store ufo.Store) ufo.EventTurn {
 	t.Helper()
-	turn := submitLiveTurn(t, newSession(t, buildHarness(t, runner, store)))
+	turn := submitLiveTurn(t, newConversation(t, buildHarness(t, runner, store)))
 	events, ok := turn.(ufo.EventTurn)
 	if !ok {
 		t.Fatal("live turn does not implement EventTurn")

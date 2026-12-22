@@ -7,8 +7,8 @@ import (
 	"iter"
 )
 
-// ErrSessionBusy indicates that the session already has a turn in progress.
-var ErrSessionBusy = errors.New("ufo: session busy")
+// ErrConversationBusy indicates that the conversation already has a turn in progress.
+var ErrConversationBusy = errors.New("ufo: conversation busy")
 
 // ErrTurnCanceled is the outcome of an explicit turn cancellation.
 var ErrTurnCanceled = errors.New("ufo: turn canceled")
@@ -29,23 +29,23 @@ type Harness interface {
 	HistoryStore
 	// IsReadOnly reports the configured mode, not store health or writer ownership.
 	IsReadOnly() bool
-	// Session creates an empty session with a newly allocated UID.
+	// Conversation creates an empty conversation with a newly allocated UID.
 	// A read-only harness returns ErrReadOnly.
-	Session(ctx context.Context) (Session, error)
-	// GetSession returns a handle for uid without reading or writing session data.
-	GetSession(uid string) Session
+	Conversation(ctx context.Context) (Conversation, error)
+	// GetConversation returns a handle for uid without reading or writing conversation data.
+	GetConversation(uid string) Conversation
 	// Close stops new store operations, drains accepted turns and active store calls,
 	// then runs provider cleanup. Canceling ctx only stops waiting for shutdown.
 	Close(ctx context.Context) error
 }
 
-// Session is a handle to one conversation.
-type Session interface {
+// Conversation is a handle to one conversation.
+type Conversation interface {
 	UID() string
-	// TrySubmit reserves the session and stores the input before accepting the turn.
-	// It does not wait for the runner. The session stays busy through finalization.
+	// TrySubmit reserves the conversation and stores the input before accepting the turn.
+	// It does not wait for the runner. The conversation stays busy through finalization.
 	// If the same ID is already busy in this harness, TrySubmit rejects the input
-	// without saving or queuing it. A read-only session rejects with ErrReadOnly.
+	// without saving or queuing it. A read-only conversation rejects with ErrReadOnly.
 	// The context controls submission only. Accepted turns survive process exit
 	// with a file-backed SQLite store, but are not automatically recovered.
 	TrySubmit(ctx context.Context, text string) SubmitResult
@@ -53,10 +53,10 @@ type Session interface {
 
 // SubmitResult is the outcome of submitting a turn, not of running it.
 type SubmitResult interface {
-	// IsSessionBusy reports whether the input was rejected because a turn was already running.
-	IsSessionBusy() bool
+	// IsConversationBusy reports whether the input was rejected because a turn was already running.
+	IsConversationBusy() bool
 	// Turn returns the accepted turn or the submission error.
-	// For a busy result, it returns ErrSessionBusy.
+	// For a busy result, it returns ErrConversationBusy.
 	Turn() (Turn, error)
 	// LiveTurn returns the same accepted turn with access to saved parts.
 	// Like Turn, it returns the submission error if the input was rejected.
@@ -77,7 +77,7 @@ type CancelableTurn interface {
 	Turn
 	// Cancel signals the runner without waiting for it to exit. If finalization
 	// has already begun, Cancel does nothing. Repeated calls are safe.
-	// The session remains busy until finalization finishes. Use Wait for the outcome.
+	// The conversation remains busy until finalization finishes. Use Wait for the outcome.
 	Cancel()
 }
 
@@ -189,12 +189,12 @@ func NewBuilder() HarnessBuilder {
 	return &builder{}
 }
 
-// Runner produces replies. Calls for different sessions may run concurrently.
+// Runner produces replies. Calls for different conversations may run concurrently.
 // The context retains submission values, but not its cancellation or deadline.
 // Explicit turn cancellation cancels this context.
 type Runner interface {
-	// Run receives the current input separately from the session's prior saved turns.
-	Run(ctx context.Context, sessionID, input string, history []HistoryTurn) (RunResult, error)
+	// Run receives the current input separately from the conversation's prior saved turns.
+	Run(ctx context.Context, conversationID, input string, history []HistoryTurn) (RunResult, error)
 }
 
 // StreamingRunner is an optional Runner that can save steps before it finishes.
@@ -205,7 +205,7 @@ type StreamingRunner interface {
 	// declaration before its result, and stop on a save error. Return the final
 	// assistant reply instead of saving it; the harness commits it with completion.
 	// Do not call save concurrently or after RunStreaming returns.
-	RunStreaming(ctx context.Context, sessionID, input string, history []HistoryTurn, save func(TurnStep) error) (AssistantStep, error)
+	RunStreaming(ctx context.Context, conversationID, input string, history []HistoryTurn, save func(TurnStep) error) (AssistantStep, error)
 }
 
 // EventRunner is an optional StreamingRunner that reports when work begins.
@@ -214,7 +214,7 @@ type EventRunner interface {
 	StreamingRunner
 	// RunWithEvents follows the same save contract as RunStreaming. Call save
 	// and the reporter serially, and do not call either after returning.
-	RunWithEvents(ctx context.Context, sessionID, input string, history []HistoryTurn,
+	RunWithEvents(ctx context.Context, conversationID, input string, history []HistoryTurn,
 		save func(TurnStep) error, progress ProgressReporter) (AssistantStep, error)
 }
 
@@ -246,19 +246,19 @@ type CompletedTurn struct {
 	Steps []TurnStep
 }
 
-// HistoryStore reads completed session history without modifying the store.
+// HistoryStore reads completed conversation history without modifying the store.
 type HistoryStore interface {
-	// History returns a snapshot of the session's completed turns in storage order.
-	// A session with no completed turns returns an empty history without an error.
-	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
+	// History returns a snapshot of the conversation's completed turns in storage order.
+	// A conversation with no completed turns returns an empty history without an error.
+	History(ctx context.Context, conversationID string) ([]HistoryTurn, error)
 }
 
 // Store records turn acceptance and outcomes. Implementations must support concurrent calls.
 type Store interface {
 	HistoryStore
-	CreateSession(ctx context.Context) (uid string, err error)
-	// AcceptTurn records the input for an existing session and allocates a stable turn UID.
-	AcceptTurn(ctx context.Context, sessionUID, input string) (uid string, err error)
+	CreateConversation(ctx context.Context) (uid string, err error)
+	// AcceptTurn records the input for an existing conversation and allocates a stable turn UID.
+	AcceptTurn(ctx context.Context, conversationUID, input string) (uid string, err error)
 	// StartTurn marks an accepted turn as running before execution.
 	StartTurn(ctx context.Context, turnUID string) error
 	// CompleteTurn appends the remaining steps and marks a running turn completed atomically.
@@ -266,7 +266,7 @@ type Store interface {
 	// FailTurn records why an accepted or running turn failed.
 	FailTurn(ctx context.Context, turnUID, reason string) error
 	// AppendTurn saves an already completed turn without running it.
-	AppendTurn(ctx context.Context, sessionUID string, turn CompletedTurn) error
+	AppendTurn(ctx context.Context, conversationUID string, turn CompletedTurn) error
 }
 
 // PartsStore is an optional Store that supports incremental transcript writes and reads.
@@ -320,7 +320,7 @@ type ToolResultStep struct {
 
 func (ToolResultStep) turnStep() {}
 
-// HistoryTurn is a saved exchange returned when reading session history.
+// HistoryTurn is a saved exchange returned when reading conversation history.
 type HistoryTurn struct {
 	UID   string
 	Input string

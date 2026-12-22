@@ -8,12 +8,12 @@ import (
 	"ufo"
 )
 
-// TestHistoryKeepsSaveOrderAndSeparatesSessions checks that reading a session
+// TestHistoryKeepsSaveOrderAndSeparatesConversations checks that reading a conversation
 // reconstructs just that conversation in save order, even when saves are interleaved.
-func TestHistoryKeepsSaveOrderAndSeparatesSessions(t *testing.T) {
+func TestHistoryKeepsSaveOrderAndSeparatesConversations(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryStore(t)
-	one, two := createStoredSession(t, store), createStoredSession(t, store)
+	one, two := createStoredConversation(t, store), createStoredConversation(t, store)
 	first := ufo.CompletedTurn{Input: "z first", Steps: assistantSteps("first reply")}
 	second := ufo.CompletedTurn{Input: "a second", Steps: assistantSteps("second reply")}
 	other := ufo.CompletedTurn{Input: "other input", Steps: assistantSteps("other reply")}
@@ -61,7 +61,7 @@ func TestHistoryKeepsSaveOrderAndSeparatesSessions(t *testing.T) {
 func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryStore(t)
-	one := createStoredSession(t, store)
+	one := createStoredConversation(t, store)
 	saved := ufo.CompletedTurn{Input: "original input", Steps: assistantSteps("original reply")}
 	if err := store.AppendTurn(ctx, one, saved); err != nil {
 		t.Fatalf("AppendTurn(): %v", err)
@@ -79,9 +79,9 @@ func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 	}
 }
 
-func createStoredSession(t *testing.T, store ufo.Store) string {
+func createStoredConversation(t *testing.T, store ufo.Store) string {
 	t.Helper()
-	id, err := store.CreateSession(context.Background())
+	id, err := store.CreateConversation(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

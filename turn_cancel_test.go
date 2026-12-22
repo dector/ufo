@@ -62,8 +62,8 @@ func TestCancelTurnWaitsForRunnerAndFinalization(t *testing.T) {
 			runnerExit.Wait()
 			return "discard this reply", nil
 		})
-		session := newSession(t, buildHarness(t, runner, store))
-		turn := cancelableTurn(t, acceptedTurn(t, session.TrySubmit(ctx, "first")))
+		conversation := newConversation(t, buildHarness(t, runner, store))
+		turn := cancelableTurn(t, acceptedTurn(t, conversation.TrySubmit(ctx, "first")))
 		synctest.Wait()
 		waited := waitAsync(ctx, turn)
 		turn.Cancel()
@@ -72,18 +72,18 @@ func TestCancelTurnWaitsForRunnerAndFinalization(t *testing.T) {
 		expectCall[error](t, runnerCanceled, context.Canceled)
 		expectNoCall(t, failureReason, "store finalization before runner exit")
 		expectNoCall(t, waited, "Wait result before runner exit")
-		expectBusy(t, session.TrySubmit(ctx, "still running"))
+		expectBusy(t, conversation.TrySubmit(ctx, "still running"))
 
 		runnerExit.Release()
 		synctest.Wait()
 		expectCall(t, failureReason, ufo.ErrTurnCanceled.Error())
 		expectNoCall(t, waited, "Wait result before finalization")
-		expectBusy(t, session.TrySubmit(ctx, "still finalizing"))
+		expectBusy(t, conversation.TrySubmit(ctx, "still finalizing"))
 
 		storeExit.Release()
 		synctest.Wait()
 		expectCall(t, waited, waitOutcome{err: ufo.ErrTurnCanceled})
-		expectReply(t, acceptedTurn(t, session.TrySubmit(ctx, "next")), "next reply")
+		expectReply(t, acceptedTurn(t, conversation.TrySubmit(ctx, "next")), "next reply")
 	})
 }
 
@@ -98,8 +98,8 @@ func TestCancelTurnAfterFinalizationStartsDoesNotChangeOutcome(t *testing.T) {
 			return ctx.Err()
 		})
 		runner := runnerFunc(func(context.Context, string, string) (string, error) { return "reply", nil })
-		session := newSession(t, buildHarness(t, runner, store))
-		turn := cancelableTurn(t, acceptedTurn(t, session.TrySubmit(t.Context(), "input")))
+		conversation := newConversation(t, buildHarness(t, runner, store))
+		turn := cancelableTurn(t, acceptedTurn(t, conversation.TrySubmit(t.Context(), "input")))
 		synctest.Wait()
 		expectCall(t, started, true)
 		turn.Cancel()
@@ -115,11 +115,11 @@ func TestCanceledTurnKeepsSavedParts(t *testing.T) {
 		store := newMemoryStore(t)
 		finish := newGate(t)
 		defer finish.Release()
-		session := newSession(t, buildHarness(t, toolThen(func() error {
+		conversation := newConversation(t, buildHarness(t, toolThen(func() error {
 			finish.Wait()
 			return nil
 		}), store))
-		turn := submitLiveTurn(t, session)
+		turn := submitLiveTurn(t, conversation)
 		synctest.Wait()
 		cancelableTurn(t, turn).Cancel()
 		finish.Release()
@@ -139,7 +139,7 @@ func TestCanceledTurnKeepsSavedParts(t *testing.T) {
 		if len(errs) != 1 || !errors.Is(errs[0], ufo.ErrTurnCanceled) {
 			t.Fatalf("PartsIter errors = %v, want just ErrTurnCanceled", errs)
 		}
-		if history, err := store.History(t.Context(), session.UID()); err != nil || len(history) != 0 {
+		if history, err := store.History(t.Context(), conversation.UID()); err != nil || len(history) != 0 {
 			t.Fatalf("History() = (%#v, %v), want an empty history", history, err)
 		}
 	})

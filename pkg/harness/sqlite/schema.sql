@@ -1,21 +1,24 @@
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE TABLE conversations (
     uid TEXT NOT NULL PRIMARY KEY
         CHECK (length(uid) = 16
            AND uid NOT GLOB '*[^23456789abcdefghjkmnpqrstuvwxyz]*')
 );
 
-CREATE TABLE IF NOT EXISTS turns (
-    seq         INTEGER PRIMARY KEY,
-    uid         TEXT NOT NULL UNIQUE
+CREATE TABLE turns (
+    seq              INTEGER PRIMARY KEY,
+    uid              TEXT NOT NULL UNIQUE
         CHECK (length(uid) = 16
            AND uid NOT GLOB '*[^23456789abcdefghjkmnpqrstuvwxyz]*'),
-    session_uid TEXT NOT NULL REFERENCES sessions(uid),
-    input       TEXT NOT NULL
+    conversation_uid TEXT NOT NULL REFERENCES conversations(uid),
+    input            TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'completed'
+        CHECK (status IN ('accepted', 'running', 'completed', 'failed', 'interrupted')),
+    failure          TEXT
 );
 
-CREATE INDEX IF NOT EXISTS turns_session_order ON turns (session_uid, seq);
+CREATE INDEX turns_conversation_order ON turns (conversation_uid, seq);
 
-CREATE TABLE IF NOT EXISTS turn_steps (
+CREATE TABLE turn_steps (
     turn_seq       INTEGER NOT NULL REFERENCES turns(seq),
     position       INTEGER NOT NULL,
     kind           TEXT NOT NULL CHECK (kind IN ('assistant', 'tool_result')),
@@ -29,7 +32,7 @@ CREATE TABLE IF NOT EXISTS turn_steps (
         REFERENCES tool_calls(turn_seq, call_uid) DEFERRABLE INITIALLY DEFERRED
 );
 
-CREATE TABLE IF NOT EXISTS tool_calls (
+CREATE TABLE tool_calls (
     turn_seq  INTEGER NOT NULL,
     step_pos  INTEGER NOT NULL,
     call_pos  INTEGER NOT NULL,

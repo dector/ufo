@@ -41,9 +41,9 @@ var echoTools = [...]struct {
 	}},
 }
 
-func (r echoRunner) Run(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
+func (r echoRunner) Run(ctx context.Context, conversationID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
 	var steps []ufo.TurnStep
-	final, err := r.RunStreaming(ctx, sessionID, input, history, func(step ufo.TurnStep) error {
+	final, err := r.RunStreaming(ctx, conversationID, input, history, func(step ufo.TurnStep) error {
 		steps = append(steps, step)
 		return nil
 	})
@@ -53,8 +53,8 @@ func (r echoRunner) Run(ctx context.Context, sessionID, input string, history []
 	return ufo.RunResult{Steps: append(steps, final)}, nil
 }
 
-func (r echoRunner) RunStreaming(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
-	return r.RunWithEvents(ctx, sessionID, input, history, save, nil)
+func (r echoRunner) RunStreaming(ctx context.Context, conversationID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
+	return r.RunWithEvents(ctx, conversationID, input, history, save, nil)
 }
 
 func (echoRunner) RunWithEvents(ctx context.Context, _, input string, _ []ufo.HistoryTurn, save func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
