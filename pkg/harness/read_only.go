@@ -18,7 +18,7 @@ type readOnlySession struct {
 }
 
 func (s readOnlySession) ConversationBuilder() ConversationBuilder {
-	return conversationBuilder{build: func(context.Context, SystemPrompt) (Conversation, error) {
+	return conversationBuilder{build: func(context.Context, ConversationOptions) (Conversation, error) {
 		return nil, ErrReadOnly
 	}}
 }
@@ -29,11 +29,11 @@ func (s readOnlySession) FindConversation(ctx context.Context, uid string) (Conv
 		return nil, err
 	}
 	defer h.end()
-	thread, err := findDefaultThread(ctx, h.store, uid)
+	info, err := findConversation(ctx, h.store, uid)
 	if err != nil {
 		return nil, err
 	}
-	return conversation{id: uid, thread: readOnlyThread{threadReader{thread, &h.lifecycle, h.store}}}, nil
+	return conversation{id: uid, thread: readOnlyThread{threadReader{info.ThreadUID, &h.lifecycle, h.store}}}, nil
 }
 
 func (h *readOnlyHarness) MarkAbandonedIfNeeded(context.Context, string) (int64, error) {

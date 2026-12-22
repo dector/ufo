@@ -12,7 +12,6 @@ type turnHarness struct {
 	lifecycle
 	store             Store
 	runner            Runner
-	modelDefaults     Model
 	autoAbandonOnFind bool
 
 	mu   sync.Mutex
@@ -22,7 +21,7 @@ type turnHarness struct {
 func (h *turnHarness) IsReadOnly() bool { return false }
 
 func (h *turnHarness) Session(options SessionOptions) Session {
-	return turnSession{harness: h, model: h.modelDefaults.withOverrides(options.Model), defaultPrompt: options.SystemPrompt}
+	return turnSession{harness: h, model: options.Model, defaultPrompt: options.SystemPrompt}
 }
 
 type turnSession struct {
@@ -32,20 +31,20 @@ type turnSession struct {
 }
 
 func (s turnSession) ConversationBuilder() ConversationBuilder {
-	return conversationBuilder{prompt: s.defaultPrompt, build: s.createConversation}
+	return conversationBuilder{options: ConversationOptions{SystemPrompt: s.defaultPrompt}, build: s.createConversation}
 }
 
-func (s turnSession) createConversation(ctx context.Context, prompt SystemPrompt) (Conversation, error) {
+func (s turnSession) createConversation(ctx context.Context, options ConversationOptions) (Conversation, error) {
 	h := s.harness
 	if err := h.begin(); err != nil {
 		return nil, err
 	}
 	defer h.end()
-	ids, err := h.store.CreateConversation(ctx, prompt)
+	ids, err := h.store.CreateConversation(ctx, options)
 	if err != nil {
 		return nil, fmt.Errorf("ufo: create conversation: %w", err)
 	}
-	return s.conversation(ids.ConversationUID, ids.ThreadUID), nil
+	return s.conversation(ids.ConversationUID, ids.ThreadUID, options.Model), nil
 }
 
 func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversation, error) {
@@ -54,7 +53,7 @@ func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversa
 		return nil, err
 	}
 	defer h.end()
-	thread, err := findDefaultThread(ctx, h.store, uid)
+	info, err := findConversation(ctx, h.store, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -63,14 +62,14 @@ func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversa
 			return nil, err
 		}
 	}
-	return s.conversation(uid, thread), nil
+	return s.conversation(uid, info.ThreadUID, info.Model), nil
 }
 
-func (s turnSession) conversation(uid, thread string) Conversation {
+func (s turnSession) conversation(uid, thread string, model Model) Conversation {
 	h := s.harness
 	return conversation{id: uid, thread: turnThread{
 		threadReader: threadReader{thread, &h.lifecycle, h.store},
-		session:      s, conversationID: uid,
+		session:      s, conversationID: uid, model: s.model.withOverrides(model),
 	}}
 }
 
@@ -88,7 +87,7 @@ func (h *turnHarness) markAbandonedIfNeeded(ctx context.Context, uid string, kno
 		return 0, ErrAbandonmentUnavailable
 	}
 	if !known {
-		if _, err := findDefaultThread(ctx, h.store, uid); err != nil {
+		if _, err := findConversation(ctx, h.store, uid); err != nil {
 			return 0, err
 		}
 	}
@@ -117,6 +116,7 @@ func (h *turnHarness) markAbandonedIfNeeded(ctx context.Context, uid string, kno
 type turnThread struct {
 	threadReader
 	session        turnSession
+	model          Model
 	conversationID string
 }
 
@@ -176,7 +176,7 @@ func (s turnThread) TrySubmit(ctx context.Context, text string) SubmitResult {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}), lifecycle: &h.lifecycle, cancel: cancel}
 	accepted = true // The runner now owns this admission through finalization.
-	go h.run(ctx, s.conversationID, s.id, text, s.session.model, turn)
+	go h.run(ctx, s.conversationID, s.id, text, s.model, turn)
 	return submission{turn: turn}
 }
 

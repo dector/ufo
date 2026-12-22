@@ -12,6 +12,8 @@ type (
 	Session               = harness.Session
 	SessionOptions        = harness.SessionOptions
 	ConversationBuilder   = harness.ConversationBuilder
+	ConversationOptions   = harness.ConversationOptions
+	ConversationInfo      = harness.ConversationInfo
 	SystemPrompt          = harness.SystemPrompt
 	SystemPromptBuilder   = harness.SystemPromptBuilder
 	Model                 = harness.Model
@@ -83,7 +85,7 @@ var (
 	ErrAbandonmentUnavailable        = harness.ErrAbandonmentUnavailable
 )
 
-// ModelFromContext returns the resolved session model from a runner context.
+// ModelFromContext returns the resolved conversation model from a runner context.
 // It returns the zero Model if the context has no model settings.
 func ModelFromContext(ctx context.Context) Model {
 	return harness.ModelFromContext(ctx)

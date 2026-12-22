@@ -16,7 +16,7 @@ func TestThreadHistoryFollowsParentLinks(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	prompt := harness.NewSystemPromptBuilder()
-	ids, err := store.CreateConversation(ctx, prompt.WithBase("root").Build())
+	ids, err := store.CreateConversation(ctx, harness.ConversationOptions{SystemPrompt: prompt.WithBase("root").Build()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,20 +5,20 @@ import (
 	"fmt"
 )
 
-// findDefaultThread is called within an admitted store operation.
-func findDefaultThread(ctx context.Context, store HistoryStore, uid string) (string, error) {
+// findConversation is called within an admitted store operation.
+func findConversation(ctx context.Context, store HistoryStore, uid string) (ConversationInfo, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return ConversationInfo{}, err
 	}
 	lookup, ok := store.(ConversationLookupStore)
 	if !ok {
-		return "", ErrConversationLookupUnavailable
+		return ConversationInfo{}, ErrConversationLookupUnavailable
 	}
-	thread, err := lookup.DefaultThreadUID(ctx, uid)
+	info, err := lookup.LookupConversation(ctx, uid)
 	if err != nil {
-		return "", fmt.Errorf("ufo: find conversation: %w", err)
+		return ConversationInfo{}, fmt.Errorf("ufo: find conversation: %w", err)
 	}
-	return thread, nil
+	return info, nil
 }
 
 type conversation struct {

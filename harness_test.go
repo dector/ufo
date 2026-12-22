@@ -39,15 +39,15 @@ func (s *callbackStore) AppendTurn(ctx context.Context, id string, turn ufo.Comp
 	return s.save(ctx, id, turn)
 }
 
-func (*callbackStore) CreateConversation(context.Context, ufo.SystemPrompt) (ufo.ConversationIDs, error) {
+func (*callbackStore) CreateConversation(context.Context, ufo.ConversationOptions) (ufo.ConversationIDs, error) {
 	return ufo.ConversationIDs{ConversationUID: "one", ThreadUID: "one"}, nil
 }
 
-func (*callbackStore) DefaultThreadUID(_ context.Context, id string) (string, error) {
+func (*callbackStore) LookupConversation(_ context.Context, id string) (ufo.ConversationInfo, error) {
 	if id == "one" || id == "two" {
-		return id, nil
+		return ufo.ConversationInfo{ThreadUID: id}, nil
 	}
-	return "", ufo.ErrConversationNotFound
+	return ufo.ConversationInfo{}, ufo.ErrConversationNotFound
 }
 
 func (*callbackStore) History(context.Context, string) ([]ufo.HistoryTurn, error) {

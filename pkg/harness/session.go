@@ -12,7 +12,7 @@ type Model struct {
 
 // SessionOptions configures a session.
 type SessionOptions struct {
-	// Model overrides each harness model field whose session value is non-empty.
+	// Model supplies defaults for conversations without an explicit value for a model field.
 	Model Model
 	// SystemPrompt is the default for new conversations, not reopened ones.
 	SystemPrompt SystemPrompt
@@ -31,24 +31,37 @@ type Session interface {
 
 // ConversationBuilder configures a new conversation before saving it.
 type ConversationBuilder interface {
+	// WithModel sets the conversation model override. Empty fields inherit from the session.
+	WithModel(model Model) ConversationBuilder
 	// WithSystemPrompt replaces the session default, even with an empty prompt.
 	WithSystemPrompt(prompt SystemPrompt) ConversationBuilder
 	// Build saves a new empty conversation. A read-only session returns ErrReadOnly.
 	Build(ctx context.Context) (Conversation, error)
 }
 
+// ConversationOptions are the settings saved when a conversation is created.
+type ConversationOptions struct {
+	Model        Model // Explicit override, without session defaults.
+	SystemPrompt SystemPrompt
+}
+
 type conversationBuilder struct {
-	prompt SystemPrompt
-	build  func(context.Context, SystemPrompt) (Conversation, error)
+	options ConversationOptions
+	build   func(context.Context, ConversationOptions) (Conversation, error)
+}
+
+func (b conversationBuilder) WithModel(model Model) ConversationBuilder {
+	b.options.Model = model
+	return b
 }
 
 func (b conversationBuilder) WithSystemPrompt(prompt SystemPrompt) ConversationBuilder {
-	b.prompt = prompt
+	b.options.SystemPrompt = prompt
 	return b
 }
 
 func (b conversationBuilder) Build(ctx context.Context) (Conversation, error) {
-	return b.build(ctx, b.prompt)
+	return b.build(ctx, b.options)
 }
 
 func (m Model) withOverrides(overrides Model) Model {
@@ -66,7 +79,7 @@ func (m Model) withOverrides(overrides Model) Model {
 
 type modelContextKey struct{}
 
-// ModelFromContext returns the resolved session model from a runner context.
+// ModelFromContext returns the resolved conversation model from a runner context.
 // It returns the zero Model if the context has no model settings.
 func ModelFromContext(ctx context.Context) Model {
 	model, _ := ctx.Value(modelContextKey{}).(Model)

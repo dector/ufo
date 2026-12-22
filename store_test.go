@@ -81,7 +81,7 @@ func TestHistoryReturnsIndependentSnapshot(t *testing.T) {
 
 func createStoredConversation(t *testing.T, store ufo.Store) ufo.ConversationIDs {
 	t.Helper()
-	id, err := store.CreateConversation(context.Background(), ufo.SystemPrompt{})
+	id, err := store.CreateConversation(context.Background(), ufo.ConversationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

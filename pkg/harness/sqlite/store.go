@@ -69,8 +69,8 @@ func (s readOnlyStore) SystemMessages(ctx context.Context, threadUID string) ([]
 	return s.store.SystemMessages(ctx, threadUID)
 }
 
-func (s readOnlyStore) DefaultThreadUID(ctx context.Context, uid string) (string, error) {
-	return s.store.DefaultThreadUID(ctx, uid)
+func (s readOnlyStore) LookupConversation(ctx context.Context, uid string) (harness.ConversationInfo, error) {
+	return s.store.LookupConversation(ctx, uid)
 }
 
 func (s readOnlyStore) Close() error { return s.store.Close() }

@@ -44,6 +44,8 @@ func (s fakeSession) ConversationBuilder() ufo.ConversationBuilder {
 
 type fakeConversationBuilder struct{ harness *fakeHarness }
 
+func (b fakeConversationBuilder) WithModel(ufo.Model) ufo.ConversationBuilder { return b }
+
 func (b fakeConversationBuilder) WithSystemPrompt(ufo.SystemPrompt) ufo.ConversationBuilder {
 	return b
 }

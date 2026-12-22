@@ -37,7 +37,7 @@ var ErrHarnessClosed = errors.New("ufo: harness is closed")
 type Harness interface {
 	// IsReadOnly reports the configured mode, not store health or writer ownership.
 	IsReadOnly() bool
-	// Session creates a session with fixed settings. Empty model fields inherit the harness defaults.
+	// Session creates a session with fixed settings.
 	Session(options SessionOptions) Session
 	// Close stops new store operations, drains accepted turns and active store calls,
 	// then runs provider cleanup. Canceling ctx only stops waiting for shutdown.
@@ -207,8 +207,6 @@ type StoreProvider func(args StoreArgs) (store HistoryStore, cleanup func() erro
 type HarnessBuilder interface {
 	WithStoreProvider(provider StoreProvider) HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
-	// WithModelDefaults sets the default model settings for sessions. Empty fields leave the choice to the runner.
-	WithModelDefaults(model Model) HarnessBuilder
 	// WithAutoAbandonOnFind makes FindConversation mark stale running turns
 	// when reopening an existing writable conversation. The caller must ensure
 	// the previous writer has stopped. The option has no effect in read-only mode.
@@ -291,8 +289,14 @@ type HistoryStore interface {
 
 // ConversationLookupStore is an optional capability for writable and read-only stores.
 type ConversationLookupStore interface {
-	// DefaultThreadUID returns ErrConversationNotFound for an unknown conversation.
-	DefaultThreadUID(ctx context.Context, conversationUID string) (string, error)
+	// LookupConversation returns ErrConversationNotFound for an unknown conversation.
+	LookupConversation(ctx context.Context, conversationUID string) (ConversationInfo, error)
+}
+
+// ConversationInfo contains the default thread and explicit model override of a saved conversation.
+type ConversationInfo struct {
+	ThreadUID string
+	Model     Model
 }
 
 // ConversationIDs identifies a new conversation and its initial thread.
@@ -312,8 +316,8 @@ type AbandonmentStore interface {
 // Store records turn acceptance and outcomes. Implementations must support concurrent calls.
 type Store interface {
 	HistoryStore
-	// CreateConversation saves the conversation, its initial system message, and its default thread atomically.
-	CreateConversation(ctx context.Context, prompt SystemPrompt) (ConversationIDs, error)
+	// CreateConversation saves the conversation, its options, and its default thread atomically.
+	CreateConversation(ctx context.Context, options ConversationOptions) (ConversationIDs, error)
 	// SetSystemPrompt appends a system message to the thread.
 	SetSystemPrompt(ctx context.Context, threadUID string, prompt SystemPrompt) error
 	// AcceptTurn records the input for an existing thread and allocates a stable turn UID.

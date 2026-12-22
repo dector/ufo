@@ -18,16 +18,19 @@ type entryPayload struct {
 	Output  []byte                 `json:"output,omitempty"`
 }
 
-func (s *sqliteStore) DefaultThreadUID(ctx context.Context, uid string) (string, error) {
-	var thread string
-	err := s.db.QueryRowContext(ctx, `SELECT uid FROM threads WHERE conversation_uid = ? AND is_default = 1`, uid).Scan(&thread)
+func (s *sqliteStore) LookupConversation(ctx context.Context, uid string) (harness.ConversationInfo, error) {
+	var info harness.ConversationInfo
+	err := s.db.QueryRowContext(ctx, `
+		SELECT t.uid, c.model_provider, c.model_id, c.model_effort
+		FROM conversations c JOIN threads t ON t.conversation_uid = c.uid AND t.is_default = 1
+		WHERE c.uid = ?`, uid).Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", harness.ErrConversationNotFound
+		return harness.ConversationInfo{}, harness.ErrConversationNotFound
 	}
-	return thread, err
+	return info, err
 }
 
-func (s *sqliteStore) CreateConversation(ctx context.Context, prompt harness.SystemPrompt) (harness.ConversationIDs, error) {
+func (s *sqliteStore) CreateConversation(ctx context.Context, options harness.ConversationOptions) (harness.ConversationIDs, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return harness.ConversationIDs{}, err
@@ -35,12 +38,14 @@ func (s *sqliteStore) CreateConversation(ctx context.Context, prompt harness.Sys
 	defer tx.Rollback()
 	conversationID, err := insertUID(func(id string) error {
 		var saved string
-		return tx.QueryRowContext(ctx, `INSERT INTO conversations(uid) VALUES (?) ON CONFLICT(uid) DO NOTHING RETURNING uid`, id).Scan(&saved)
+		return tx.QueryRowContext(ctx, `
+			INSERT INTO conversations(uid, model_provider, model_id, model_effort) VALUES (?, ?, ?, ?)
+			ON CONFLICT(uid) DO NOTHING RETURNING uid`, id, options.Model.Provider, options.Model.ID, options.Model.Effort).Scan(&saved)
 	})
 	if err != nil {
 		return harness.ConversationIDs{}, err
 	}
-	root, err := insertEntry(ctx, tx, conversationID, "", "", "system", "", entryPayload{Base: prompt.Text()})
+	root, err := insertEntry(ctx, tx, conversationID, "", "", "system", "", entryPayload{Base: options.SystemPrompt.Text()})
 	if err != nil {
 		return harness.ConversationIDs{}, err
 	}

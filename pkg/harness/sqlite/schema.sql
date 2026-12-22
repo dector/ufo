@@ -1,6 +1,9 @@
 CREATE TABLE IF NOT EXISTS conversations (
     uid TEXT NOT NULL PRIMARY KEY
-        CHECK (length(uid) = 16 AND uid NOT GLOB '*[^23456789abcdefghjkmnpqrstuvwxyz]*')
+        CHECK (length(uid) = 16 AND uid NOT GLOB '*[^23456789abcdefghjkmnpqrstuvwxyz]*'),
+    model_provider TEXT NOT NULL,
+    model_id       TEXT NOT NULL,
+    model_effort   TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS threads (
