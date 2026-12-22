@@ -6,26 +6,31 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"unicode/utf8"
 )
 
 const readMaxBytes = 64 * 1024
 
-// Read returns the host file tool. It uses the process's OS permissions, not a sandbox.
+// Read returns the host file tool. Relative paths start at the working directory
+// when the tool is created. It uses the process's OS permissions, not a sandbox.
 func Read() Tool {
+	workdir, workdirErr := os.Getwd()
 	return Tool{
 		ID:          "ufo:read+host",
 		Name:        "Read",
-		Description: "Read an entire UTF-8 text file by absolute host path, up to 64 KiB.",
+		Description: "Read an entire UTF-8 text file, up to 64 KiB. Relative paths start at the working directory.",
 		InputSchema: InputSchema{Fields: []InputField{
-			{Name: "path", Type: InputString, Description: "Absolute host file path", Required: true},
+			{Name: "path", Type: InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
 		}},
-		run: runRead,
+		run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			return runRead(ctx, args, workdir, workdirErr)
+		},
 	}
 }
 
-func runRead(ctx context.Context, args json.RawMessage) (string, error) {
+func runRead(ctx context.Context, args json.RawMessage, workdir string, workdirErr error) (string, error) {
 	var fields map[string]json.RawMessage
 	var path string
 	if err := json.Unmarshal(args, &fields); err != nil || len(fields) != 1 ||
@@ -33,7 +38,10 @@ func runRead(ctx context.Context, args json.RawMessage) (string, error) {
 		return "", errors.New("Read expects only a non-empty string path")
 	}
 	if !filepath.IsAbs(path) {
-		return "", errors.New("Read requires an absolute host path")
+		if workdirErr != nil {
+			return "", errors.New("Read could not determine the working directory; use an absolute path")
+		}
+		path = filepath.Join(workdir, path)
 	}
 
 	file, err := openHostFile(path)
