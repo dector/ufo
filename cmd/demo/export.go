@@ -36,8 +36,8 @@ type exportToolCall struct {
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
-func exportSession(ctx context.Context, out io.Writer, store ufo.Store, sessionID string) error {
-	history, err := store.History(ctx, sessionID)
+func exportSession(ctx context.Context, out io.Writer, source ufo.HistoryStore, sessionID string) error {
+	history, err := source.History(ctx, sessionID)
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,9 @@ var ErrLivePartsUnavailable = errors.New("ufo: store does not support live parts
 // ErrReadOnly is returned when an operation would write through a read-only harness.
 var ErrReadOnly = errors.New("ufo: harness is read-only")
 
+// ErrHarnessClosed indicates that the harness has started shutting down.
+var ErrHarnessClosed = errors.New("ufo: harness is closed")
+
 // Harness provides handles to conversations by ID.
 // Callers must ensure that only one writable harness uses a given store at a time.
 // UFO does not enforce exclusive ownership, even across processes.
@@ -28,6 +31,9 @@ type Harness interface {
 	Session(ctx context.Context) (Session, error)
 	// GetSession returns a handle for uid without reading or writing session data.
 	GetSession(uid string) Session
+	// Close stops new store operations, drains accepted turns and active store calls,
+	// then runs provider cleanup. Canceling ctx only stops waiting for shutdown.
+	Close(ctx context.Context) error
 }
 
 // Session is a handle to one conversation.
@@ -146,9 +152,19 @@ type FinishedTool struct {
 	Result ToolResultStep
 }
 
+// StoreArgs describes the mode in which a provider must open its store.
+type StoreArgs struct {
+	ReadOnly bool
+}
+
+// StoreProvider opens a store at build time. It must honor ReadOnly, return a
+// Store for writable mode, and clean up its own resources on error. On success,
+// the builder takes ownership of the optional cleanup function.
+type StoreProvider func(args StoreArgs) (store HistoryStore, cleanup func() error, err error)
+
 // HarnessBuilder configures and builds a harness.
 type HarnessBuilder interface {
-	WithStore(store HistoryStore) HarnessBuilder
+	WithStoreProvider(provider StoreProvider) HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
 	// ReadOnly disables writes and recovery and does not require a runner.
 	ReadOnly() HarnessBuilder

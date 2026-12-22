@@ -4,6 +4,7 @@ import (
 	"context"
 	"iter"
 	"log/slog"
+	"sync/atomic"
 
 	"ufo"
 	"ufo/internal/uid"
@@ -11,16 +12,25 @@ import (
 
 // NewHarness returns a logging harness that completes turns immediately without storing them.
 func NewHarness() ufo.Harness {
-	return fakeHarness{logger: slog.Default()}
+	return &fakeHarness{logger: slog.Default()}
 }
 
 type fakeHarness struct {
 	logger *slog.Logger
+	closed atomic.Bool
 }
 
-func (h fakeHarness) IsReadOnly() bool { return false }
+func (h *fakeHarness) IsReadOnly() bool { return false }
 
-func (h fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
+func (h *fakeHarness) Close(context.Context) error {
+	h.closed.Store(true)
+	return nil
+}
+
+func (h *fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
+	if h.closed.Load() {
+		return nil, ufo.ErrHarnessClosed
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -31,24 +41,31 @@ func (h fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
 	return h.GetSession(id), nil
 }
 
-func (h fakeHarness) GetSession(id string) ufo.Session {
+func (h *fakeHarness) GetSession(id string) ufo.Session {
 	logger := h.logger.With("session_id", id)
 	logger.Info("fake harness: session requested")
-	return fakeSession{logger: logger, id: id}
+	return fakeSession{logger: logger, id: id, harness: h}
 }
 
-func (h fakeHarness) History(ctx context.Context, _ string) ([]ufo.HistoryTurn, error) {
+func (h *fakeHarness) History(ctx context.Context, _ string) ([]ufo.HistoryTurn, error) {
+	if h.closed.Load() {
+		return nil, ufo.ErrHarnessClosed
+	}
 	return nil, ctx.Err()
 }
 
 type fakeSession struct {
-	logger *slog.Logger
-	id     string
+	logger  *slog.Logger
+	id      string
+	harness *fakeHarness
 }
 
 func (s fakeSession) UID() string { return s.id }
 
 func (s fakeSession) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
+	if s.harness.closed.Load() {
+		return fakeSubmitResult{err: ufo.ErrHarnessClosed}
+	}
 	if err := ctx.Err(); err != nil {
 		return fakeSubmitResult{err: err}
 	}

@@ -9,6 +9,7 @@ import (
 )
 
 type turnHarness struct {
+	lifecycle
 	store  Store
 	runner Runner
 
@@ -19,6 +20,10 @@ type turnHarness struct {
 func (h *turnHarness) IsReadOnly() bool { return false }
 
 func (h *turnHarness) Session(ctx context.Context) (Session, error) {
+	if err := h.begin(); err != nil {
+		return nil, err
+	}
+	defer h.end()
 	uid, err := h.store.CreateSession(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ufo: create session: %w", err)
@@ -31,6 +36,10 @@ func (h *turnHarness) GetSession(uid string) Session {
 }
 
 func (h *turnHarness) History(ctx context.Context, sessionID string) ([]HistoryTurn, error) {
+	if err := h.begin(); err != nil {
+		return nil, err
+	}
+	defer h.end()
 	return h.store.History(ctx, sessionID)
 }
 
@@ -46,6 +55,16 @@ func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
 		return submission{err: err}
 	}
 	h := s.harness
+	if err := h.begin(); err != nil {
+		return submission{err: err}
+	}
+	accepted := false
+	defer func() {
+		if !accepted {
+			h.end()
+		}
+	}()
+
 	h.mu.Lock()
 	if _, busy := h.busy[s.id]; busy {
 		h.mu.Unlock()
@@ -63,12 +82,14 @@ func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
 	}
 
 	parts, _ := h.store.(PartsStore)
-	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{})}
+	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}), lifecycle: &h.lifecycle}
+	accepted = true // The runner now owns this admission through finalization.
 	go h.run(context.WithoutCancel(ctx), s.id, text, turn)
 	return submission{turn: turn}
 }
 
 func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *runningTurn) {
+	defer h.end()
 	turn.reply, turn.err = h.runAndSave(ctx, sessionID, input, turn)
 	if turn.err != nil {
 		if err := h.store.FailTurn(ctx, turn.id, turn.err.Error()); err != nil {
@@ -175,12 +196,13 @@ func (s submission) Turn() (Turn, error) { return s.turn, s.err }
 func (s submission) LiveTurn() (LiveTurn, error) { return s.turn, s.err }
 
 type runningTurn struct {
-	id     string
-	done   chan struct{}
-	reply  string
-	err    error
-	parts  PartsStore
-	events turnEvents
+	lifecycle *lifecycle
+	id        string
+	done      chan struct{}
+	reply     string
+	err       error
+	parts     PartsStore
+	events    turnEvents
 
 	mu      sync.Mutex
 	changed chan struct{}
@@ -215,7 +237,7 @@ func (t *runningTurn) PartsIter(ctx context.Context) iter.Seq2[SavedPart, error]
 				finished = true
 			default:
 			}
-			parts, err := t.parts.ReadTurnParts(ctx, t.id, after)
+			parts, err := t.readParts(ctx, after)
 			if err != nil {
 				yield(SavedPart{}, err)
 				return
@@ -246,6 +268,14 @@ func (t *runningTurn) PartsIter(ctx context.Context) iter.Seq2[SavedPart, error]
 			}
 		}
 	}
+}
+
+func (t *runningTurn) readParts(ctx context.Context, after int64) ([]SavedPart, error) {
+	if err := t.lifecycle.begin(); err != nil {
+		return nil, err
+	}
+	defer t.lifecycle.end()
+	return t.parts.ReadTurnParts(ctx, t.id, after)
 }
 
 func (t *runningTurn) UID() string { return t.id }

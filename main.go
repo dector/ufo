@@ -27,7 +27,8 @@ type (
 	TurnFailed            = harness.TurnFailed
 	SavedPart             = harness.SavedPart
 	FinishedTool          = harness.FinishedTool
-	HarnessBuilder        = harness.HarnessBuilder
+	StoreProvider         = harness.StoreProvider
+	StoreArgs             = harness.StoreArgs
 	Runner                = harness.Runner
 	StreamingRunner       = harness.StreamingRunner
 	EventRunner           = harness.EventRunner
@@ -55,14 +56,10 @@ const (
 var (
 	ErrSessionBusy          = harness.ErrSessionBusy
 	ErrReadOnly             = harness.ErrReadOnly
+	ErrHarnessClosed        = harness.ErrHarnessClosed
 	ErrLivePartsUnavailable = harness.ErrLivePartsUnavailable
 	ErrTurnEventsLagged     = harness.ErrTurnEventsLagged
 )
-
-// NewBuilder creates a builder for a writable or read-only harness.
-func NewBuilder() HarnessBuilder {
-	return harness.NewBuilder()
-}
 
 // NewReadOnlySQLiteStore opens an existing database without creating or migrating it.
 func NewReadOnlySQLiteStore(path string) (ReadOnlySQLiteStore, error) {

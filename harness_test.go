@@ -91,7 +91,7 @@ func TestBuilderRequiresStoreAndRunner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := ufo.NewBuilder()
 			if tc.withStore {
-				b = b.WithStore(store)
+				b = b.WithStoreProvider(provideTestStore(store))
 			}
 			if tc.withRunner {
 				b = b.WithRunner(runner)
@@ -381,11 +381,17 @@ func newSession(t *testing.T, h ufo.Harness) ufo.Session {
 
 func buildHarness(t *testing.T, runner ufo.Runner, store ufo.Store) ufo.Harness {
 	t.Helper()
-	h, err := ufo.NewBuilder().WithStore(store).WithRunner(runner).Build()
+	h, err := ufo.NewBuilder().WithStoreProvider(provideTestStore(store)).WithRunner(runner).Build()
 	if err != nil || h == nil {
 		t.Fatalf("Build() = (%v, %v), want a harness and no error", h, err)
 	}
 	return h
+}
+
+func provideTestStore(store ufo.Store) ufo.StoreProvider {
+	return func(ufo.StoreArgs) (ufo.HistoryStore, func() error, error) {
+		return store, nil, nil
+	}
 }
 
 func acceptedTurn(t *testing.T, result ufo.SubmitResult) ufo.Turn {
