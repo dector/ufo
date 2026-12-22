@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"ufo"
+	"ufo/internal/uid"
 )
 
 // NewHarness returns a logging harness that completes turns immediately without storing them.
@@ -16,15 +17,29 @@ type fakeHarness struct {
 	logger *slog.Logger
 }
 
-func (h fakeHarness) Session(id string) ufo.Session {
+func (h fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	id, err := uid.New()
+	if err != nil {
+		return nil, err
+	}
+	return h.GetSession(id), nil
+}
+
+func (h fakeHarness) GetSession(id string) ufo.Session {
 	logger := h.logger.With("session_id", id)
 	logger.Info("fake harness: session requested")
-	return fakeSession{logger: logger}
+	return fakeSession{logger: logger, id: id}
 }
 
 type fakeSession struct {
 	logger *slog.Logger
+	id     string
 }
+
+func (s fakeSession) UID() string { return s.id }
 
 func (s fakeSession) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
 	s.logger.InfoContext(ctx, "fake harness: submission accepted")

@@ -29,6 +29,10 @@ func (f storeFunc) AppendTurn(ctx context.Context, id string, turn ufo.Completed
 	return f(ctx, id, turn)
 }
 
+func (storeFunc) CreateSession(context.Context) (string, error) {
+	return "one", nil
+}
+
 func (storeFunc) History(context.Context, string) ([]ufo.HistoryTurn, error) {
 	return nil, nil
 }
@@ -38,7 +42,7 @@ func (storeFunc) History(context.Context, string) ([]ufo.HistoryTurn, error) {
 // that the harness cannot run or save.
 func TestBuilderRequiresStoreAndRunner(t *testing.T) {
 	runner := runnerFunc(func(context.Context, string, string) (string, error) { return "reply", nil })
-	store := ufo.NewInMemoryStore()
+	store := newMemoryStore(t)
 	for _, tc := range []struct {
 		name       string
 		withStore  bool
@@ -103,7 +107,7 @@ func TestTurnLifecycle(t *testing.T) {
 		}))
 
 		// Looking up a session is inert, even when called more than once for the same ID.
-		session, sameID := h.Session("one"), h.Session("one")
+		session, sameID := h.GetSession("one"), h.GetSession("one")
 		synctest.Wait()
 		expectNoCall(t, runs, "runner call during session lookup")
 		expectNoCall(t, saves, "store call during session lookup")
@@ -124,7 +128,7 @@ func TestTurnLifecycle(t *testing.T) {
 		expectBusy(t, sameID.TrySubmit(ctx, "rejected during save"))
 
 		// A different ID can complete a turn while the first ID is still saving.
-		other := acceptedTurn(t, h.Session("two").TrySubmit(ctx, "other"))
+		other := acceptedTurn(t, h.GetSession("two").TrySubmit(ctx, "other"))
 		expectReply(t, other, "reply to other")
 		expectCall(t, runs, runCall{"two", "other"})
 		expectCall(t, saves, saveCall{"two", ufo.CompletedTurn{Input: "other", Steps: assistantSteps("reply to other")}})
@@ -163,7 +167,7 @@ func TestCanceledSubmissionDoesNotStartTurn(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		result := h.Session("one").TrySubmit(ctx, "canceled")
+		result := h.GetSession("one").TrySubmit(ctx, "canceled")
 		if turn, err := result.Turn(); turn != nil || !errors.Is(err, context.Canceled) || result.IsSessionBusy() {
 			t.Fatalf("canceled submission: Turn() = (%v, %v), busy = %t", turn, err, result.IsSessionBusy())
 		}
@@ -185,12 +189,13 @@ func TestAcceptedTurnOutlivesSubmissionContext(t *testing.T) {
 			runContexts <- ctx
 			runGate.Wait()
 			return "reply", ctx.Err()
-		}), ufo.NewInMemoryStore())
+		}), newMemoryStore(t))
+		session := newSession(t, h)
 
 		ctx := context.WithValue(context.Background(), contextKey{}, "trace")
 		submitCtx, cancelSubmit := context.WithTimeout(ctx, time.Hour)
 		defer cancelSubmit()
-		turn := acceptedTurn(t, h.Session("one").TrySubmit(submitCtx, "accepted"))
+		turn := acceptedTurn(t, session.TrySubmit(submitCtx, "accepted"))
 		runCtx := <-runContexts
 		if got := runCtx.Value(contextKey{}); got != "trace" {
 			t.Errorf("runner context value = %v, want trace", got)
@@ -223,7 +228,7 @@ func TestCancelingWaitDoesNotCancelTurn(t *testing.T) {
 			return ctx.Err()
 		}))
 		ctx := context.Background()
-		turn := acceptedTurn(t, h.Session("one").TrySubmit(ctx, "accepted"))
+		turn := acceptedTurn(t, h.GetSession("one").TrySubmit(ctx, "accepted"))
 
 		waitCtx, cancelWait := context.WithCancel(ctx)
 		defer cancelWait()
@@ -264,7 +269,7 @@ func TestTurnFailuresReleaseSession(t *testing.T) {
 					}
 					return nil
 				}))
-				session := h.Session("one")
+				session := h.GetSession("one")
 
 				// Submission succeeds; execution failures come from Wait and never expose a reply.
 				turn := acceptedTurn(t, session.TrySubmit(ctx, "fail"))
@@ -318,6 +323,25 @@ func waitAsync(ctx context.Context, turn ufo.Turn) <-chan waitOutcome {
 		result <- waitOutcome{reply, err}
 	}()
 	return result
+}
+
+func newMemoryStore(t *testing.T) ufo.InMemoryStore {
+	t.Helper()
+	store, err := ufo.NewInMemoryStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func newSession(t *testing.T, h ufo.Harness) ufo.Session {
+	t.Helper()
+	session, err := h.Session(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session
 }
 
 func buildHarness(t *testing.T, runner ufo.Runner, store ufo.Store) ufo.Harness {

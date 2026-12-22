@@ -15,14 +15,24 @@ type turnHarness struct {
 	busy map[string]struct{}
 }
 
-func (h *turnHarness) Session(id string) Session {
-	return turnSession{harness: h, id: id}
+func (h *turnHarness) Session(ctx context.Context) (Session, error) {
+	uid, err := h.store.CreateSession(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ufo: create session: %w", err)
+	}
+	return h.GetSession(uid), nil
+}
+
+func (h *turnHarness) GetSession(uid string) Session {
+	return turnSession{harness: h, id: uid}
 }
 
 type turnSession struct {
 	harness *turnHarness
 	id      string
 }
+
+func (s turnSession) UID() string { return s.id }
 
 func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
 	h := s.harness

@@ -27,7 +27,11 @@ func main() {
 }
 
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
-	store := ufo.NewInMemoryStore()
+	store, err := ufo.NewInMemoryStore()
+	if err != nil {
+		return err
+	}
+	defer store.Close()
 	harness, err := ufo.NewBuilder().WithStore(store).WithRunner(echoRunner{}).Build()
 	if err != nil {
 		return err
@@ -35,7 +39,6 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 
 	scanner := bufio.NewScanner(in)
 	state := noThread
-	var threadNumber int
 	var threadID string
 	var session ufo.Session
 	var pending ufo.Turn
@@ -65,9 +68,13 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 		switch command := strings.TrimSpace(input); {
 		case command == "":
 		case state == noThread && command == "/new":
-			threadNumber++
-			threadID = fmt.Sprintf("thread-%d", threadNumber)
-			session = harness.Session(threadID)
+			created, err := harness.Session(ctx)
+			if err != nil {
+				fmt.Fprintln(out, "Error:", err)
+				continue
+			}
+			session = created
+			threadID = session.UID()
 			state = threadReady
 			fmt.Fprintf(out, "Opened %s. Send a message or use /close.\n", threadID)
 		case state == threadReady && command == "/close":

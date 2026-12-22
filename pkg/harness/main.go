@@ -11,12 +11,15 @@ var ErrSessionBusy = errors.New("ufo: session busy")
 
 // Harness provides handles to conversations by ID.
 type Harness interface {
-	// Session returns a handle for id without reading or writing session data.
-	Session(id string) Session
+	// Session creates an empty session with a newly allocated UID.
+	Session(ctx context.Context) (Session, error)
+	// GetSession returns a handle for uid without reading or writing session data.
+	GetSession(uid string) Session
 }
 
 // Session is a handle to one conversation.
 type Session interface {
+	UID() string
 	// TrySubmit reserves the session and starts a turn without waiting for it to finish.
 	// The session stays busy until the turn finishes, including saving a successful reply.
 	// If the same ID is already busy in this harness, TrySubmit rejects the input
@@ -74,7 +77,8 @@ type CompletedTurn struct {
 
 // Store reads and saves completed turns. Implementations must support concurrent calls.
 type Store interface {
-	AppendTurn(ctx context.Context, sessionID string, turn CompletedTurn) error
+	CreateSession(ctx context.Context) (uid string, err error)
+	AppendTurn(ctx context.Context, sessionUID string, turn CompletedTurn) error
 	// History returns a snapshot of the session's saved turns in the order they were stored.
 	// A session with no saved turns returns an empty history without an error.
 	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
@@ -122,16 +126,7 @@ func (ToolResultStep) turnStep() {}
 
 // HistoryTurn is a saved exchange returned when reading session history.
 type HistoryTurn struct {
+	UID   string
 	Input string
 	Steps []TurnStep
-}
-
-// InMemoryStore is the contract for an in-memory store.
-type InMemoryStore interface {
-	Store
-}
-
-// NewInMemoryStore creates an empty store that is lost when the process exits.
-func NewInMemoryStore() InMemoryStore {
-	return &memoryStore{turns: make(map[string][]CompletedTurn)}
 }

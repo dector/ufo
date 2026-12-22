@@ -1,6 +1,9 @@
 package ufo
 
-import "ufo/pkg/harness"
+import (
+	"ufo/pkg/harness"
+	"ufo/pkg/harness/sqlite"
+)
 
 type (
 	Harness        = harness.Harness
@@ -18,7 +21,8 @@ type (
 	ToolCallStatus = harness.ToolCallStatus
 	ToolResultStep = harness.ToolResultStep
 	Store          = harness.Store
-	InMemoryStore  = harness.InMemoryStore
+	InMemoryStore  = sqlite.Store
+	SQLiteStore    = sqlite.Store
 )
 
 const (
@@ -33,7 +37,12 @@ func NewBuilder() HarnessBuilder {
 	return harness.NewBuilder()
 }
 
-// NewInMemoryStore creates an empty, process-local store.
-func NewInMemoryStore() InMemoryStore {
-	return harness.NewInMemoryStore()
+// NewInMemoryStore creates a private, empty SQLite database in memory.
+func NewInMemoryStore() (InMemoryStore, error) {
+	return sqlite.NewInMemory()
+}
+
+// NewSQLiteStore opens or creates a SQLite database at path.
+func NewSQLiteStore(path string) (SQLiteStore, error) {
+	return sqlite.New(path)
 }

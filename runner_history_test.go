@@ -26,23 +26,24 @@ func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
 		}
 		return ufo.RunResult{Steps: assistantSteps("OK")}, nil
 	})
-	h := buildHarness(t, runner, ufo.NewInMemoryStore())
+	h := buildHarness(t, runner, newMemoryStore(t))
 
+	one, two := newSession(t, h).UID(), newSession(t, h).UID()
 	for _, tc := range []struct {
 		id, input, reply string
 		prior            []ufo.HistoryTurn
 	}{
-		{id: "one", input: "My name is Sam", reply: "OK"},
-		{id: "two", input: "My name is Alex", reply: "OK"},
-		{id: "one", input: "I'm back", reply: "OK", prior: []ufo.HistoryTurn{
+		{id: one, input: "My name is Sam", reply: "OK"},
+		{id: two, input: "My name is Alex", reply: "OK"},
+		{id: one, input: "I'm back", reply: "OK", prior: []ufo.HistoryTurn{
 			{Input: "My name is Sam", Steps: assistantSteps("OK")},
 		}},
-		{id: "one", input: "What's my name?", reply: "Sam", prior: []ufo.HistoryTurn{
+		{id: one, input: "What's my name?", reply: "Sam", prior: []ufo.HistoryTurn{
 			{Input: "My name is Sam", Steps: assistantSteps("OK")},
 			{Input: "I'm back", Steps: assistantSteps("OK")},
 		}},
 	} {
-		turn := acceptedTurn(t, h.Session(tc.id).TrySubmit(ctx, tc.input))
+		turn := acceptedTurn(t, h.GetSession(tc.id).TrySubmit(ctx, tc.input))
 		expectReply(t, turn, tc.reply)
 		got := <-seen
 		if !slices.EqualFunc(got, tc.prior, func(a, b ufo.HistoryTurn) bool {
@@ -65,7 +66,7 @@ func (s historyReadStore) History(ctx context.Context, id string) ([]ufo.History
 func TestHistoryReadFailureSkipsRunnerAndReleasesSession(t *testing.T) {
 	ctx := context.Background()
 	failure := errors.New("test history error")
-	store := ufo.NewInMemoryStore()
+	store := newMemoryStore(t)
 	failRead := true
 	reads := historyReadStore{Store: store, read: func(ctx context.Context, id string) ([]ufo.HistoryTurn, error) {
 		if failRead {
@@ -78,14 +79,14 @@ func TestHistoryReadFailureSkipsRunnerAndReleasesSession(t *testing.T) {
 		runs <- input
 		return "OK", nil
 	}), reads)
-	session := h.Session("one")
+	session := newSession(t, h)
 
 	turn := acceptedTurn(t, session.TrySubmit(ctx, "first"))
 	if reply, err := turn.Wait(ctx); reply != "" || !errors.Is(err, failure) {
 		t.Fatalf("Wait() = (%q, %v), want an empty reply and the history error", reply, err)
 	}
 	expectNoCall(t, runs, "runner call after history read failed")
-	if history, err := store.History(ctx, "one"); err != nil || len(history) != 0 {
+	if history, err := store.History(ctx, session.UID()); err != nil || len(history) != 0 {
 		t.Fatalf("History() = (%+v, %v), want an empty history", history, err)
 	}
 
