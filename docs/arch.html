@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UFO architecture and API quickstart</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page: #fff; --text: #283445; --heading: #162032; --line: #77869a;
+      --panel: #f3f6fa; --accent: #205da0; --accent-panel: #e8f1fb;
+      --reject: #913632; --reject-panel: #fbecea;
+      --keyword: #6a337e; --string: #236239; --comment: #4a6074;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #181c23; --text: #b6bfca; --heading: #cdd5df; --line: #758399;
+        --panel: #202630; --accent: #9abdeb; --accent-panel: #263449;
+        --reject: #e2a39b; --reject-panel: #3a292c;
+        --keyword: #c2a8d7; --string: #a0cba9; --comment: #a6b0bd;
+      }
+    }
+    body { font: 1rem/1.6 system-ui, sans-serif; max-width: 56rem; margin: auto; padding: 1rem 1.25rem 3rem; background: var(--page); color: var(--text); }
+    a { color: var(--accent); }
+    h1, h2, h3 { line-height: 1.2; color: var(--heading); }
+    section { margin-block: 2rem; }
+    figure { margin: 1rem 0; }
+    figcaption { margin-top: .5rem; }
+    .diagram { display: block; width: 100%; max-width: 36rem; height: auto; border: 1px solid var(--line); border-radius: .6rem; }
+    .diagram text { fill: var(--text); font-size: 15px; text-anchor: middle; }
+    .diagram .label { fill: var(--heading); font-size: 17px; font-weight: 650; }
+    .diagram .node { fill: var(--panel); stroke: var(--line); }
+    .diagram .primary { fill: var(--accent-panel); stroke: var(--accent); }
+    .diagram .reject { fill: var(--reject-panel); stroke: var(--reject); }
+    .diagram .edge { fill: none; stroke: var(--line); stroke-width: 2; }
+    .diagram .arrow { fill: var(--line); }
+    pre { overflow: auto; border: 1px solid var(--line); border-radius: .4rem; padding: .75rem; line-height: 1.4; background: var(--panel); }
+    .go-keyword { color: var(--keyword); font-weight: 650; }
+    .go-string { color: var(--string); }
+    .go-comment { color: var(--comment); }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: .5rem; }
+    code { font-size: .95em; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>UFO architecture and API quickstart</h1>
+    <p>UFO (Universal Fleet Orchestration) is a Go library for running conversation turns. Use <code>ufo.NewBuilder()</code> with a runner that produces replies and a store that saves completed turns.</p>
+    <nav aria-label="On this page">
+      <a href="#packages">Packages</a> ·
+      <a href="#lifecycle">Turn lifecycle</a> ·
+      <a href="#limits">Current limits</a> ·
+      <a href="#quickstart">Quickstart</a>
+    </nav>
+  </header>
+
+  <section id="packages">
+    <h2>Packages and dependencies</h2>
+    <figure>
+      <svg class="diagram" viewBox="0 0 460 340" role="img" aria-labelledby="packages-title packages-desc">
+        <title id="packages-title">UFO package dependencies</title>
+        <desc id="packages-desc">The API caller imports ufo. The internal fake package also imports ufo and provides a fake runner and a standalone fake harness. The public ufo package exposes constructors and re-exports types from ufo/pkg/harness, where the turn engine and in-memory store live.</desc>
+        <defs>
+          <marker id="package-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
+          </marker>
+        </defs>
+        <path class="edge" d="M119 82 V109 Q119 125 135 125 H205 V151" marker-end="url(#package-arrow)"/>
+        <path class="edge" d="M341 82 V109 Q341 125 325 125 H255 V151" marker-end="url(#package-arrow)"/>
+        <path class="edge" d="M230 210 V254" marker-end="url(#package-arrow)"/>
+        <rect class="node" x="22" y="22" width="194" height="60" rx="8"/>
+        <text class="label" x="119" y="47">API caller</text>
+        <text x="119" y="68">Imports ufo</text>
+        <rect class="node" x="244" y="22" width="194" height="60" rx="8"/>
+        <text class="label" x="341" y="47">internal/ufake</text>
+        <text x="341" y="68">Fake runner and harness</text>
+        <rect class="node primary" x="120" y="152" width="220" height="58" rx="8"/>
+        <text class="label" x="230" y="177">ufo</text>
+        <text x="230" y="197">Constructors and types</text>
+        <rect class="node" x="100" y="255" width="260" height="62" rx="8"/>
+        <text class="label" x="230" y="281">ufo/pkg/harness</text>
+        <text x="230" y="303">Turn engine and in-memory store</text>
+      </svg>
+      <figcaption>Import <code>ufo</code> for the public API. The builder requires both <code>WithRunner</code> and <code>WithStore</code>; <code>Build()</code> returns an error if either is missing. The fakes are available only inside the repository.</figcaption>
+    </figure>
+  </section>
+
+  <section id="lifecycle">
+    <h2>Turn lifecycle</h2>
+    <figure>
+      <svg class="diagram" viewBox="0 0 460 520" role="img" aria-labelledby="turn-title turn-desc">
+        <title id="turn-title">Turn lifecycle of a harness created by the builder</title>
+        <desc id="turn-desc">Get a session handle and try to submit. If the session is busy, Turn returns ErrSessionBusy. On acceptance, Turn returns a handle while work runs in the background. A successful reply must be saved before Wait returns it. The session stays reserved until the work finishes, including the save. Other errors and cancellation are described below.</desc>
+        <defs>
+          <marker id="turn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
+          </marker>
+        </defs>
+        <path class="edge" d="M230 66 V89" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M230 136 V159" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M230 251 V299" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M336 205 H377 V271" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M129 354 V386" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M268 341 H334 V386" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M129 440 V465" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M334 440 V465" marker-end="url(#turn-arrow)"/>
+        <rect class="node" x="118" y="22" width="224" height="44" rx="8"/>
+        <text class="label" x="230" y="50">Harness.Session(id)</text>
+        <rect class="node primary" x="96" y="90" width="268" height="46" rx="8"/>
+        <text class="label" x="230" y="119">Session.TrySubmit(ctx, text)</text>
+        <path class="node" d="M230 159 L336 205 L230 251 L124 205 Z"/>
+        <text class="label" x="230" y="211">Session busy?</text>
+        <text x="356" y="196">Yes</text>
+        <text x="173" y="278">No: accept</text>
+        <rect class="node reject" x="294" y="272" width="151" height="58" rx="8"/>
+        <text class="label" x="369.5" y="296">Turn() returns</text>
+        <text x="369.5" y="317">ErrSessionBusy</text>
+        <rect class="node primary" x="30" y="300" width="238" height="54" rx="8"/>
+        <text class="label" x="149" y="323">Turn accepted</text>
+        <text x="149" y="344">Session reserved</text>
+        <rect class="node" x="24" y="387" width="210" height="53" rx="8"/>
+        <text class="label" x="129" y="410">Caller: Turn().Wait(ctx)</text>
+        <text x="129" y="430">Waits for the outcome</text>
+        <rect class="node" x="248" y="387" width="173" height="53" rx="8"/>
+        <text class="label" x="334.5" y="410">Call Runner.Run</text>
+        <text x="334.5" y="430">Store saves on success</text>
+        <rect class="node primary" x="79" y="466" width="302" height="40" rx="8"/>
+        <text class="label" x="230" y="492">Wait returns saved reply or error</text>
+      </svg>
+      <figcaption>This is the harness built by <code>ufo.NewBuilder()</code>, not the standalone <code>ufake.NewHarness()</code>. <code>SubmitResult.Turn()</code> returns the accepted turn or the submission error. Other submission errors and canceled waits aren’t drawn.</figcaption>
+    </figure>
+    <h3>What the built harness does</h3>
+    <ul>
+      <li><code>Session(id)</code> gets a handle without reading or writing session data.</li>
+      <li><code>TrySubmit</code> reserves the session and starts the turn without waiting for it to finish. If that ID is already busy in the same harness, the input is neither queued nor saved. <code>IsSessionBusy()</code> reports the rejection and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
+      <li>Canceling the submission context does not stop an already accepted turn. Canceling the context passed to <code>Wait</code> stops only that wait, not the turn.</li>
+      <li>The session stays busy until the turn finishes, including saving the input and reply together via <code>Store.AppendTurn</code>. If the runner or store returns an error, <code>Wait</code> returns an error instead of a reply.</li>
+      <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls.</li>
+    </ul>
+  </section>
+
+  <section id="limits">
+    <h2>Current limits</h2>
+    <table>
+      <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Runners</th><td>There is no bundled backend. Supply your own <code>ufo.Runner</code>, or use the fixed-reply runner inside this repository. The standalone fake harness still bypasses locking and storage.</td></tr>
+        <tr><th scope="row">Storage</th><td>The built-in store is in-memory and append-only. It loses all turns on restart and has no history API. Failed turns aren’t saved.</td></tr>
+        <tr><th scope="row">Session exclusivity</th><td>Busy tracking is scoped to one built harness. It is not shared across harnesses or processes, even if they use the same store. Busy submissions aren’t queued.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="quickstart">
+    <h2>Quickstart</h2>
+    <h3>Build a harness with a fixed-reply runner</h3>
+    <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints <code>fake reply</code> after the harness saves the exchange in memory.</p>
+    <pre><code><span class="go-keyword">package</span> main
+
+<span class="go-keyword">import</span> (
+    <span class="go-string">"context"</span>
+    <span class="go-string">"fmt"</span>
+    <span class="go-string">"log"</span>
+
+    <span class="go-string">"ufo"</span>
+    <span class="go-string">"ufo/internal/ufake"</span>
+)
+
+<span class="go-keyword">func</span> main() {
+    ctx := context.Background()
+    h, err := ufo.NewBuilder().
+        WithStore(ufo.NewInMemoryStore()).
+        WithRunner(ufake.NewRunner(<span class="go-string">"fake reply"</span>)).
+        Build()
+    <span class="go-keyword">if</span> err != nil {
+        log.Fatal(err)
+    }
+
+    <span class="go-comment">// Submission errors are separate from turn execution errors.</span>
+    turn, err := h.Session(<span class="go-string">"demo"</span>).TrySubmit(ctx, <span class="go-string">"Hello!"</span>).Turn()
+    <span class="go-keyword">if</span> err != nil {
+        log.Fatal(err)
+    }
+
+    reply, err := turn.Wait(ctx)
+    <span class="go-keyword">if</span> err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(reply)
+}</code></pre>
+    <h3>Build and use a harness from your own code</h3>
+    <p>Use the public builder with your own runner instead of importing <code>internal/ufake</code>. This example echoes the input. Reuse the built harness across requests so they share the same busy-session state.</p>
+    <pre><code><span class="go-keyword">package</span> example
+
+<span class="go-keyword">import</span> (
+    <span class="go-string">"context"</span>
+
+    <span class="go-string">"ufo"</span>
+)
+
+<span class="go-keyword">type</span> echoRunner <span class="go-keyword">struct</span>{}
+
+<span class="go-keyword">func</span> (echoRunner) Run(_ context.Context, _ string, input string) (string, error) {
+    <span class="go-keyword">return</span> input, nil
+}
+
+<span class="go-keyword">func</span> newHarness() (ufo.Harness, error) {
+    <span class="go-keyword">return</span> ufo.NewBuilder().
+        WithStore(ufo.NewInMemoryStore()).
+        WithRunner(echoRunner{}).
+        Build()
+}
+
+<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, h ufo.Harness, sessionID, text string) (string, error) {
+    result := h.Session(sessionID).TrySubmit(submitCtx, text)
+    <span class="go-keyword">if</span> result.IsSessionBusy() {
+        <span class="go-comment">// The input was not queued; the caller decides whether to retry.</span>
+        <span class="go-keyword">return</span> <span class="go-string">""</span>, ufo.ErrSessionBusy
+    }
+    turn, err := result.Turn()
+    <span class="go-keyword">if</span> err != nil {
+        <span class="go-keyword">return</span> <span class="go-string">""</span>, err
+    }
+    <span class="go-keyword">return</span> turn.Wait(waitCtx)
+}</code></pre>
+  </section>
+</main>
+</body>
+</html>
