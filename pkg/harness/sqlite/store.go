@@ -67,8 +67,27 @@ func initSQLite(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(sqliteSchema); err != nil {
+	var version int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
+	}
+	switch version {
+	case 0:
+		if _, err := tx.Exec(sqliteSchema); err != nil {
+			return err
+		}
+		// Before lifecycle tracking, every stored turn was already completed.
+		if _, err := tx.Exec(`
+			ALTER TABLE turns ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'
+				CHECK (status IN ('accepted', 'running', 'completed', 'failed', 'interrupted'));
+			ALTER TABLE turns ADD COLUMN failure TEXT;
+			PRAGMA user_version = 1;
+		`); err != nil {
+			return err
+		}
+	case 1:
+	default:
+		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	return tx.Commit()
 }
@@ -101,6 +120,67 @@ func insertUID(insert func(string) error) (string, error) {
 	return "", errors.New("ufo: unable to allocate a unique UID")
 }
 
+func (s *sqliteStore) AcceptTurn(ctx context.Context, sessionUID, input string) (string, error) {
+	return insertUID(func(id string) error {
+		result, err := s.db.ExecContext(ctx, `
+			INSERT INTO turns(uid, session_uid, input, status) VALUES (?, ?, ?, 'accepted')
+			ON CONFLICT(uid) DO NOTHING`, id, sessionUID, input)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return sql.ErrNoRows
+		}
+		return nil
+	})
+}
+
+func (s *sqliteStore) StartTurn(ctx context.Context, turnUID string) error {
+	return requireTurnUpdate(s.db.ExecContext(ctx, `
+		UPDATE turns SET status = 'running' WHERE uid = ? AND status = 'accepted'`, turnUID))
+}
+
+func (s *sqliteStore) FailTurn(ctx context.Context, turnUID, reason string) error {
+	return requireTurnUpdate(s.db.ExecContext(ctx, `
+		UPDATE turns SET status = 'failed', failure = ?
+		WHERE uid = ? AND status IN ('accepted', 'running')`, reason, turnUID))
+}
+
+func requireTurnUpdate(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errors.New("turn not found or in unexpected state")
+	}
+	return nil
+}
+
+func (s *sqliteStore) CompleteTurn(ctx context.Context, turnUID string, steps []harness.TurnStep) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var seq int64
+	if err := tx.QueryRowContext(ctx, `
+		UPDATE turns SET status = 'completed' WHERE uid = ? AND status = 'running'
+		RETURNING seq`, turnUID).Scan(&seq); err != nil {
+		return err
+	}
+	if err := insertSteps(ctx, tx, seq, steps); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *sqliteStore) AppendTurn(ctx context.Context, sessionUID string, turn harness.CompletedTurn) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -111,17 +191,24 @@ func (s *sqliteStore) AppendTurn(ctx context.Context, sessionUID string, turn ha
 	var seq int64
 	if _, err := insertUID(func(id string) error {
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO turns(uid, session_uid, input) VALUES (?, ?, ?)
+			INSERT INTO turns(uid, session_uid, input, status) VALUES (?, ?, ?, 'completed')
 			ON CONFLICT(uid) DO NOTHING RETURNING seq`, id, sessionUID, turn.Input).Scan(&seq)
 	}); err != nil {
 		return err
 	}
-	for pos, step := range turn.Steps {
+	if err := insertSteps(ctx, tx, seq, turn.Steps); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertSteps(ctx context.Context, tx *sql.Tx, seq int64, steps []harness.TurnStep) error {
+	for pos, step := range steps {
 		if err := insertStep(ctx, tx, seq, pos, step); err != nil {
 			return fmt.Errorf("step %d: %w", pos, err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func insertStep(ctx context.Context, tx *sql.Tx, seq int64, pos int, step harness.TurnStep) error {
@@ -165,7 +252,7 @@ func (s *sqliteStore) History(ctx context.Context, sessionUID string) ([]harness
 		  FROM turns t
 		  LEFT JOIN turn_steps s ON s.turn_seq = t.seq
 		  LEFT JOIN tool_calls c ON c.turn_seq = s.turn_seq AND c.step_pos = s.position
-		 WHERE t.session_uid = ?
+		 WHERE t.session_uid = ? AND t.status = 'completed'
 		 ORDER BY t.seq, s.position, c.call_pos`, sessionUID)
 	if err != nil {
 		return nil, err

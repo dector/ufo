@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ufo"
+	"ufo/internal/uid"
 )
 
 type runnerFunc func(context.Context, string, string) (string, error)
@@ -23,18 +24,52 @@ func assistantSteps(text string) []ufo.TurnStep {
 	return []ufo.TurnStep{ufo.AssistantStep{Text: text}}
 }
 
-type storeFunc func(context.Context, string, ufo.CompletedTurn) error
-
-func (f storeFunc) AppendTurn(ctx context.Context, id string, turn ufo.CompletedTurn) error {
-	return f(ctx, id, turn)
+type callbackStore struct {
+	save    func(context.Context, string, ufo.CompletedTurn) error
+	pending sync.Map
 }
 
-func (storeFunc) CreateSession(context.Context) (string, error) {
+type pendingInput struct{ sessionID, input string }
+
+func storeFunc(save func(context.Context, string, ufo.CompletedTurn) error) *callbackStore {
+	return &callbackStore{save: save}
+}
+
+func (s *callbackStore) AppendTurn(ctx context.Context, id string, turn ufo.CompletedTurn) error {
+	return s.save(ctx, id, turn)
+}
+
+func (*callbackStore) CreateSession(context.Context) (string, error) {
 	return "one", nil
 }
 
-func (storeFunc) History(context.Context, string) ([]ufo.HistoryTurn, error) {
+func (*callbackStore) History(context.Context, string) ([]ufo.HistoryTurn, error) {
 	return nil, nil
+}
+
+func (s *callbackStore) AcceptTurn(_ context.Context, sessionID, input string) (string, error) {
+	id, err := uid.New()
+	if err != nil {
+		return "", err
+	}
+	s.pending.Store(id, pendingInput{sessionID, input})
+	return id, nil
+}
+
+func (*callbackStore) StartTurn(context.Context, string) error { return nil }
+
+func (s *callbackStore) CompleteTurn(ctx context.Context, id string, steps []ufo.TurnStep) error {
+	value, ok := s.pending.LoadAndDelete(id)
+	if !ok {
+		return errors.New("test store: unknown accepted turn")
+	}
+	turn := value.(pendingInput)
+	return s.save(ctx, turn.sessionID, ufo.CompletedTurn{Input: turn.input, Steps: steps})
+}
+
+func (s *callbackStore) FailTurn(_ context.Context, id, _ string) error {
+	s.pending.Delete(id)
+	return nil
 }
 
 // TestBuilderRequiresStoreAndRunner checks that callers must provide both dependencies.

@@ -35,25 +35,38 @@ type turnSession struct {
 func (s turnSession) UID() string { return s.id }
 
 func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
-	h := s.harness
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	if err := ctx.Err(); err != nil {
 		return submission{err: err}
 	}
+	h := s.harness
+	h.mu.Lock()
 	if _, busy := h.busy[s.id]; busy {
+		h.mu.Unlock()
 		return submission{err: ErrSessionBusy}
 	}
 	h.busy[s.id] = struct{}{}
+	h.mu.Unlock()
 
-	turn := &runningTurn{done: make(chan struct{})}
+	id, err := h.store.AcceptTurn(ctx, s.id, text)
+	if err != nil {
+		h.mu.Lock()
+		delete(h.busy, s.id)
+		h.mu.Unlock()
+		return submission{err: fmt.Errorf("ufo: accept turn: %w", err)}
+	}
+
+	turn := &runningTurn{id: id, done: make(chan struct{})}
 	go h.run(context.WithoutCancel(ctx), s.id, text, turn)
 	return submission{turn: turn}
 }
 
 func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *runningTurn) {
-	turn.reply, turn.err = h.runAndSave(ctx, sessionID, input)
+	turn.reply, turn.err = h.runAndSave(ctx, sessionID, turn.id, input)
+	if turn.err != nil {
+		if err := h.store.FailTurn(ctx, turn.id, turn.err.Error()); err != nil {
+			turn.err = errors.Join(turn.err, fmt.Errorf("ufo: record turn failure: %w", err))
+		}
+	}
 
 	// Publish the result while holding the same lock used to reserve the session.
 	h.mu.Lock()
@@ -62,10 +75,13 @@ func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *ru
 	h.mu.Unlock()
 }
 
-func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string) (string, error) {
+func (h *turnHarness) runAndSave(ctx context.Context, sessionID, turnID, input string) (string, error) {
 	history, err := h.store.History(ctx, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("ufo: read history: %w", err)
+	}
+	if err := h.store.StartTurn(ctx, turnID); err != nil {
+		return "", fmt.Errorf("ufo: start turn: %w", err)
 	}
 	result, err := h.runner.Run(ctx, sessionID, input, history)
 	if err != nil {
@@ -75,9 +91,8 @@ func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string) (
 	if !ok {
 		return "", errors.New("ufo: runner result must end with an assistant step")
 	}
-	completed := CompletedTurn{Input: input, Steps: result.Steps}
-	if err := h.store.AppendTurn(ctx, sessionID, completed); err != nil {
-		return "", fmt.Errorf("ufo: save turn: %w", err)
+	if err := h.store.CompleteTurn(ctx, turnID, result.Steps); err != nil {
+		return "", fmt.Errorf("ufo: complete turn: %w", err)
 	}
 	return reply, nil
 }
@@ -106,10 +121,13 @@ func (s submission) IsSessionBusy() bool { return s.err == ErrSessionBusy }
 func (s submission) Turn() (Turn, error) { return s.turn, s.err }
 
 type runningTurn struct {
+	id    string
 	done  chan struct{}
 	reply string
 	err   error
 }
+
+func (t *runningTurn) UID() string { return t.id }
 
 func (t *runningTurn) Wait(ctx context.Context) (string, error) {
 	select {

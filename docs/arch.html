@@ -47,7 +47,7 @@
 <main>
   <header>
     <h1>UFO architecture and API quickstart</h1>
-    <p>UFO (Universal Fleet Orchestration) is a Go library for running conversation turns. Use <code>ufo.NewBuilder()</code> with a runner that produces replies and a store that saves completed turns.</p>
+    <p>UFO (Universal Fleet Orchestration) is a Go library for running conversation turns. Use <code>ufo.NewBuilder()</code> with a runner that produces replies and a store that records accepted turns and their outcomes.</p>
     <nav aria-label="On this page">
       <a href="#packages">Packages</a> ·
       <a href="#lifecycle">Turn lifecycle</a> ·
@@ -96,63 +96,55 @@
   <section id="lifecycle">
     <h2>Turn lifecycle</h2>
     <figure>
-      <svg class="diagram" viewBox="0 0 460 520" role="img" aria-labelledby="turn-title turn-desc">
-        <title id="turn-title">Turn lifecycle of a harness created by the builder</title>
-        <desc id="turn-desc">Get a session handle and try to submit. If the session is busy, Turn returns ErrSessionBusy. On acceptance, Turn returns a handle while work runs in the background. The harness loads the session history, calls the runner, and saves a successful reply before Wait returns it. The session stays reserved until the work finishes, including the save. Other errors and cancellation are described below.</desc>
+      <svg class="diagram" viewBox="0 0 460 352" role="img" aria-labelledby="turn-title turn-desc">
+        <title id="turn-title">Stored turn states</title>
+        <desc id="turn-desc">A busy session or a submission error rejects the input without starting the runner. Otherwise the harness stores the input and turn UID as accepted. It records running before calling the runner. It saves the transcript and completed state together on success, or records failed on error. An accepted turn can also fail before the runner starts.</desc>
         <defs>
           <marker id="turn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
           </marker>
         </defs>
-        <path class="edge" d="M230 66 V89" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M230 136 V159" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M230 251 V299" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M336 205 H377 V271" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M129 354 V386" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M268 341 H334 V386" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M129 440 V465" marker-end="url(#turn-arrow)"/>
-        <path class="edge" d="M334 440 V465" marker-end="url(#turn-arrow)"/>
-        <rect class="node" x="118" y="22" width="224" height="44" rx="8"/>
-        <text class="label" x="230" y="50">Create or get a session</text>
-        <rect class="node primary" x="96" y="90" width="268" height="46" rx="8"/>
-        <text class="label" x="230" y="119">Session.TrySubmit(ctx, text)</text>
-        <path class="node" d="M230 159 L336 205 L230 251 L124 205 Z"/>
-        <text class="label" x="230" y="211">Session busy?</text>
-        <text x="356" y="196">Yes</text>
-        <text x="173" y="278">No: accept</text>
-        <rect class="node reject" x="294" y="272" width="151" height="58" rx="8"/>
-        <text class="label" x="369.5" y="296">Turn() returns</text>
-        <text x="369.5" y="317">ErrSessionBusy</text>
-        <rect class="node primary" x="30" y="300" width="238" height="54" rx="8"/>
-        <text class="label" x="149" y="323">Turn accepted</text>
-        <text x="149" y="344">Session reserved</text>
-        <rect class="node" x="24" y="387" width="210" height="53" rx="8"/>
-        <text class="label" x="129" y="410">Caller: Turn().Wait(ctx)</text>
-        <text x="129" y="430">Waits for the outcome</text>
-        <rect class="node" x="248" y="387" width="173" height="53" rx="8"/>
-        <text class="label" x="334.5" y="410">Load history, run</text>
-        <text x="334.5" y="430">Store saves on success</text>
-        <rect class="node primary" x="79" y="466" width="302" height="40" rx="8"/>
-        <text class="label" x="230" y="492">Wait returns saved reply or error</text>
+        <path class="edge" d="M218 47 H267" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M120 76 V108" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M120 166 V192" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M120 250 V276" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M218 221 H323 V276" marker-end="url(#turn-arrow)"/>
+        <path class="edge" d="M218 137 H372 V276" marker-end="url(#turn-arrow)"/>
+        <rect class="node" x="22" y="18" width="196" height="58" rx="8"/>
+        <text class="label" x="120" y="53">TrySubmit</text>
+        <rect class="node reject" x="268" y="18" width="170" height="58" rx="8"/>
+        <text class="label" x="353" y="43">Rejected</text>
+        <text x="353" y="64">Busy or submit error</text>
+        <rect class="node primary" x="22" y="109" width="196" height="57" rx="8"/>
+        <text class="label" x="120" y="133">accepted</text>
+        <text x="120" y="154">Input and UID saved</text>
+        <rect class="node primary" x="22" y="193" width="196" height="57" rx="8"/>
+        <text class="label" x="120" y="217">running</text>
+        <text x="120" y="238">Saved before Runner.Run</text>
+        <rect class="node primary" x="22" y="277" width="196" height="57" rx="8"/>
+        <text class="label" x="120" y="301">completed</text>
+        <text x="120" y="322">Saved with transcript</text>
+        <rect class="node reject" x="268" y="277" width="170" height="57" rx="8"/>
+        <text class="label" x="353" y="301">failed</text>
+        <text x="353" y="322">Failure recorded</text>
       </svg>
-      <figcaption>This is the harness built by <code>ufo.NewBuilder()</code>, not the standalone <code>ufake.NewHarness()</code>. <code>SubmitResult.Turn()</code> returns the accepted turn or the submission error. Other submission errors and canceled waits aren’t drawn.</figcaption>
+      <figcaption>This is the harness built by <code>ufo.NewBuilder()</code>, not the standalone <code>ufake.NewHarness()</code>. A crash or storage error can leave the last stored state unchanged.</figcaption>
     </figure>
     <h3>What the built harness does</h3>
     <ul>
-      <li><code>h.Session(ctx)</code> creates an empty session and returns a handle. Keep <code>session.UID()</code> to reopen the same thread with <code>h.GetSession(uid)</code>. Getting a handle does not read, create, or validate the session; a turn for an unknown UID cannot be saved.</li>
-      <li><code>TrySubmit</code> reserves the session and starts the turn without waiting for it to finish. If that ID is already busy in the same harness, the input is neither queued nor saved. <code>IsSessionBusy()</code> reports the rejection and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
-      <li>Canceling the submission context does not stop an already accepted turn. Canceling the context passed to <code>Wait</code> stops only that wait, not the turn.</li>
-      <li>Stores implement <code>CreateSession</code>, <code>History</code>, and <code>AppendTurn</code>. The harness reads the session’s saved turns in order and passes them to <code>Runner.Run</code> separately from the current input. A session with no saved turns gets empty history.</li>
-      <li><code>Runner.Run</code> returns a <code>ufo.RunResult</code> with an ordered <code>Steps</code> slice. The harness does not execute tools. It saves the user input and all steps together via <code>Store.AppendTurn</code>.</li>
-      <li>The session stays busy through reading history, running, and saving. If reading history fails, the runner is not called. A successful result must end with an <code>AssistantStep</code>; <code>Wait</code> returns its text after saving, or an error.</li>
-      <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls.</li>
+      <li><code>h.Session(ctx)</code> creates an empty session. Keep <code>session.UID()</code> to reopen the same thread with <code>h.GetSession(uid)</code>. Getting a handle does not validate the UID; submitting to an unknown session fails when the store tries to accept the turn.</li>
+      <li><code>TrySubmit</code> reserves the session and calls <code>Store.AcceptTurn</code> before starting background work. On success, <code>SubmitResult.Turn()</code> returns a handle with a stable <code>UID()</code>. If that session is busy in the same harness, the input is neither queued nor saved and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
+      <li>The harness reads only completed history and passes it to <code>Runner.Run</code> separately from the current input. It calls <code>Store.StartTurn</code> before invoking the runner. If either step fails, the runner is not called.</li>
+      <li>The runner returns ordered steps ending in an <code>AssistantStep</code>. The harness does not execute tools. <code>Store.CompleteTurn</code> saves the steps and the completed state in one transaction. If the turn fails, the harness tries to record the failure with <code>Store.FailTurn</code>.</li>
+      <li>The session stays busy through finalization. <code>Wait</code> returns the saved reply or an error. Canceling the submission context after acceptance does not stop the turn. Canceling the wait context stops only that wait.</li>
+      <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls. <code>Store.AppendTurn</code> remains available for saving an already completed turn directly.</li>
     </ul>
   </section>
 
   <section id="storage">
     <h2>Session storage</h2>
     <p><code>ufo.NewSQLiteStore(path)</code> opens or creates a file-backed database. Keep the database file and the session UID to resume a thread after restarting. <code>ufo.NewInMemoryStore()</code> creates a private SQLite database with the same schema; its contents are lost when closed. Both constructors return an error on failure. Call <code>Close()</code> when you’re done with the store.</p>
-    <p>SQLite stores threads in <code>sessions</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Session and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. Each completed turn and all its steps and calls are saved in one transaction.</p>
+    <p>SQLite stores threads in <code>sessions</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Session and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. SQLite upgrades existing databases in place and treats their saved transcripts as completed. Both store variants track the same states, but only the file-backed store preserves them across process exits.</p>
   </section>
 
   <section id="limits">
@@ -161,7 +153,8 @@
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
         <tr><th scope="row">Runners</th><td>There is no bundled backend. Supply your own <code>ufo.Runner</code>, or use the fixed-reply runner inside this repository. The standalone fake harness still bypasses locking and storage.</td></tr>
-        <tr><th scope="row">History</th><td>History includes all steps reported by the runner and is not streamed. If the runner returns an error, the turn isn’t saved.</td></tr>
+        <tr><th scope="row">History</th><td>History contains only completed transcripts. It does not include accepted, running, or failed turns and is not streamed.</td></tr>
+        <tr><th scope="row">Restart recovery</th><td>UFO does not look up turns by UID, deduplicate submissions, or recover unfinished turns yet. The planned recovery will start turns still marked <code>accepted</code> and mark leftover <code>running</code> turns <code>interrupted</code> without replaying them.</td></tr>
         <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
         <tr><th scope="row">Session exclusivity</th><td>Busy tracking is scoped to one built harness. It is not shared across harnesses or processes, even if they use the same store. Busy submissions aren’t queued.</td></tr>
       </tbody>

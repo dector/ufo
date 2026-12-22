@@ -20,12 +20,12 @@ type Harness interface {
 // Session is a handle to one conversation.
 type Session interface {
 	UID() string
-	// TrySubmit reserves the session and starts a turn without waiting for it to finish.
-	// The session stays busy until the turn finishes, including saving a successful reply.
+	// TrySubmit reserves the session and stores the input before accepting the turn.
+	// It does not wait for the runner. The session stays busy through finalization.
 	// If the same ID is already busy in this harness, TrySubmit rejects the input
 	// without saving or queuing it.
-	// The context controls submission only. An accepted turn may be lost if the
-	// process exits before the turn is saved.
+	// The context controls submission only. Accepted turns survive process exit
+	// with a file-backed SQLite store, but are not automatically recovered.
 	TrySubmit(ctx context.Context, text string) SubmitResult
 }
 
@@ -40,6 +40,8 @@ type SubmitResult interface {
 
 // Turn is a handle to an accepted turn.
 type Turn interface {
+	// UID identifies the stored turn and matches its UID in completed history.
+	UID() string
 	// Wait returns the saved reply or the turn's error.
 	// Canceling the context stops waiting without canceling the turn.
 	Wait(ctx context.Context) (string, error)
@@ -75,12 +77,21 @@ type CompletedTurn struct {
 	Steps []TurnStep
 }
 
-// Store reads and saves completed turns. Implementations must support concurrent calls.
+// Store records turn acceptance and outcomes. Implementations must support concurrent calls.
 type Store interface {
 	CreateSession(ctx context.Context) (uid string, err error)
+	// AcceptTurn records the input for an existing session and allocates a stable turn UID.
+	AcceptTurn(ctx context.Context, sessionUID, input string) (uid string, err error)
+	// StartTurn marks an accepted turn as running before execution.
+	StartTurn(ctx context.Context, turnUID string) error
+	// CompleteTurn saves the transcript and marks a running turn completed atomically.
+	CompleteTurn(ctx context.Context, turnUID string, steps []TurnStep) error
+	// FailTurn records why an accepted or running turn failed.
+	FailTurn(ctx context.Context, turnUID, reason string) error
+	// AppendTurn saves an already completed turn without running it.
 	AppendTurn(ctx context.Context, sessionUID string, turn CompletedTurn) error
-	// History returns a snapshot of the session's saved turns in the order they were stored.
-	// A session with no saved turns returns an empty history without an error.
+	// History returns a snapshot of the session's completed turns in storage order.
+	// A session with no completed turns returns an empty history without an error.
 	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
 }
 

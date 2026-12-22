@@ -42,21 +42,32 @@ type fakeSession struct {
 func (s fakeSession) UID() string { return s.id }
 
 func (s fakeSession) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
+	if err := ctx.Err(); err != nil {
+		return fakeSubmitResult{err: err}
+	}
+	id, err := uid.New()
+	if err != nil {
+		return fakeSubmitResult{err: err}
+	}
 	s.logger.InfoContext(ctx, "fake harness: submission accepted")
-	return fakeSubmitResult{turn: fakeTurn{logger: s.logger}}
+	return fakeSubmitResult{turn: fakeTurn{id: id, logger: s.logger}}
 }
 
 type fakeSubmitResult struct {
 	turn ufo.Turn
+	err  error
 }
 
 func (fakeSubmitResult) IsSessionBusy() bool { return false }
 
-func (r fakeSubmitResult) Turn() (ufo.Turn, error) { return r.turn, nil }
+func (r fakeSubmitResult) Turn() (ufo.Turn, error) { return r.turn, r.err }
 
 type fakeTurn struct {
+	id     string
 	logger *slog.Logger
 }
+
+func (t fakeTurn) UID() string { return t.id }
 
 func (t fakeTurn) Wait(ctx context.Context) (string, error) {
 	t.logger.InfoContext(ctx, "fake harness: returning reply")
