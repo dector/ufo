@@ -10,8 +10,9 @@ import (
 
 type turnHarness struct {
 	lifecycle
-	store  Store
-	runner Runner
+	store               Store
+	runner              Runner
+	autoInterruptOnFind bool
 
 	mu   sync.Mutex
 	busy map[string]struct{}
@@ -32,10 +33,48 @@ func (h *turnHarness) Conversation(ctx context.Context) (Conversation, error) {
 }
 
 func (h *turnHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
-	if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
+	if h.autoInterruptOnFind {
+		if _, err := h.MarkInterruptedIfNeeded(ctx, uid); err != nil {
+			return nil, err
+		}
+	} else if err := lookupConversation(ctx, &h.lifecycle, h.store, uid); err != nil {
 		return nil, err
 	}
 	return turnConversation{harness: h, id: uid}, nil
+}
+
+func (h *turnHarness) MarkInterruptedIfNeeded(ctx context.Context, uid string) (int64, error) {
+	if err := h.begin(); err != nil {
+		return 0, err
+	}
+	defer h.end()
+	store, ok := h.store.(InterruptionStore)
+	if !ok {
+		return 0, ErrInterruptionUnavailable
+	}
+	if err := requireConversation(ctx, h.store, uid); err != nil {
+		return 0, err
+	}
+
+	// Reserve this conversation so a local submission cannot start during recovery.
+	h.mu.Lock()
+	if _, busy := h.busy[uid]; busy {
+		h.mu.Unlock()
+		return 0, ErrConversationBusy
+	}
+	h.busy[uid] = struct{}{}
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.busy, uid)
+		h.mu.Unlock()
+	}()
+
+	n, err := store.MarkInterruptedIfNeeded(ctx, uid)
+	if err != nil {
+		return 0, fmt.Errorf("ufo: mark interrupted turns: %w", err)
+	}
+	return n, nil
 }
 
 func (h *turnHarness) History(ctx context.Context, conversationID string) ([]HistoryTurn, error) {

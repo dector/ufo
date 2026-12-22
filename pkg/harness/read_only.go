@@ -20,6 +20,10 @@ func (h *readOnlyHarness) FindConversation(ctx context.Context, uid string) (Con
 	return readOnlyConversation{id: uid}, nil
 }
 
+func (h *readOnlyHarness) MarkInterruptedIfNeeded(context.Context, string) (int64, error) {
+	return 0, ErrReadOnly
+}
+
 func (h *readOnlyHarness) History(ctx context.Context, conversationID string) ([]HistoryTurn, error) {
 	if err := h.begin(); err != nil {
 		return nil, err

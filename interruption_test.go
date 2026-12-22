@@ -1,0 +1,171 @@
+package ufo_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"ufo"
+)
+
+func TestConversationInterruption(t *testing.T) {
+	for _, mode := range []string{"manual", "auto on find", "read-only"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "chat.db")
+			store, err := ufo.NewSQLiteStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			id, other := createStoredConversation(t, store), createStoredConversation(t, store)
+			accept := func(conversationID string, start bool) string {
+				turnID, err := store.AcceptTurn(ctx, conversationID, "saved prompt")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if start {
+					if err := store.StartTurn(ctx, turnID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return turnID
+			}
+			running, accepted, otherRunning := accept(id, true), accept(id, false), accept(other, true)
+			completed := accept(id, true)
+			if err := store.CompleteTurn(ctx, completed, assistantSteps("finished")); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.(ufo.PartsStore).AppendTurnStep(ctx, running, ufo.AssistantStep{Text: "partial"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			builder := ufo.NewBuilder().WithSQLiteStore(path).WithRunner(runnerFunc(func(context.Context, string, string) (string, error) {
+				t.Error("recovery should not invoke the runner")
+				return "", nil
+			}))
+			if mode != "manual" {
+				builder.WithAutoInterruptOnFind()
+			}
+			if mode == "read-only" {
+				builder.ReadOnly()
+			}
+			h, err := builder.Build()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = h.Close(ctx) })
+
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			checkStatus := func(turnID, want string) {
+				t.Helper()
+				var status string
+				if err := db.QueryRowContext(ctx, "SELECT status FROM turns WHERE uid = ?", turnID).Scan(&status); err != nil || status != want {
+					t.Fatalf("turn %q: status = %q, err = %v; want %q", turnID, status, err, want)
+				}
+			}
+			checkStatus(running, "running") // Build alone never marks turns.
+			conversation, err := h.FindConversation(ctx, id)
+			if err != nil || conversation.UID() != id {
+				t.Fatalf("FindConversation: %v, %v", conversation, err)
+			}
+			recoverer := h.(ufo.ConversationInterrupter)
+			switch mode {
+			case "manual":
+				checkStatus(running, "running") // Default find does not write.
+				if n, err := recoverer.MarkInterruptedIfNeeded(ctx, id); n != 1 || err != nil {
+					t.Fatalf("manual recovery = %d, %v; want 1, nil", n, err)
+				}
+			case "auto on find":
+				checkStatus(running, "interrupted")
+			case "read-only":
+				if n, err := recoverer.MarkInterruptedIfNeeded(ctx, id); n != 0 || !errors.Is(err, ufo.ErrReadOnly) {
+					t.Fatalf("read-only recovery = %d, %v; want 0, ErrReadOnly", n, err)
+				}
+			}
+			if mode == "read-only" {
+				checkStatus(running, "running")
+			} else {
+				checkStatus(running, "interrupted")
+				if n, err := recoverer.MarkInterruptedIfNeeded(ctx, id); n != 0 || err != nil {
+					t.Fatalf("repeat recovery = %d, %v; want 0, nil", n, err)
+				}
+				if _, err := recoverer.MarkInterruptedIfNeeded(ctx, "missing"); !errors.Is(err, ufo.ErrConversationNotFound) {
+					t.Fatalf("unknown conversation recovery = %v; want ErrConversationNotFound", err)
+				}
+			}
+			checkStatus(accepted, "accepted")
+			checkStatus(completed, "completed")
+			checkStatus(otherRunning, "running")
+			var partial string
+			if err := db.QueryRowContext(ctx, `SELECT assistant_text FROM turn_steps
+				WHERE turn_seq = (SELECT seq FROM turns WHERE uid = ?)`, running).Scan(&partial); err != nil || partial != "partial" {
+				t.Fatalf("saved part = %q, %v; want partial, nil", partial, err)
+			}
+		})
+	}
+}
+
+func TestInterruptionRejectsActiveTurn(t *testing.T) {
+	ctx := context.Background()
+	started, release := make(chan struct{}), make(chan struct{})
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithAutoInterruptOnFind().WithRunner(runnerFunc(func(context.Context, string, string) (string, error) {
+		close(started)
+		<-release
+		return "done", nil
+	})).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close(ctx) })
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	conversation, err := h.Conversation(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := conversation.TrySubmit(ctx, "hello").Turn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if n, err := h.(ufo.ConversationInterrupter).MarkInterruptedIfNeeded(ctx, conversation.UID()); n != 0 || !errors.Is(err, ufo.ErrConversationBusy) {
+		t.Errorf("manual recovery = %d, %v; want 0, ErrConversationBusy", n, err)
+	}
+	if _, err := h.FindConversation(ctx, conversation.UID()); !errors.Is(err, ufo.ErrConversationBusy) {
+		t.Errorf("auto recovery = %v; want ErrConversationBusy", err)
+	}
+	unblock()
+	if reply, err := turn.Wait(ctx); reply != "done" || err != nil {
+		t.Fatalf("active turn = %q, %v; want done, nil", reply, err)
+	}
+}
+
+func TestInterruptionRequiresStoreSupport(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryStore(t)
+	builder := ufo.NewBuilder().WithStoreProvider(func(ufo.StoreArgs) (ufo.HistoryStore, func() error, error) {
+		return struct{ ufo.Store }{store}, nil, nil
+	}).WithRunner(runnerFunc(func(context.Context, string, string) (string, error) { return "", nil }))
+	h, err := builder.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close(ctx) })
+	if _, err := h.(ufo.ConversationInterrupter).MarkInterruptedIfNeeded(ctx, "any"); !errors.Is(err, ufo.ErrInterruptionUnavailable) {
+		t.Errorf("manual recovery = %v; want ErrInterruptionUnavailable", err)
+	}
+	if _, err := builder.WithAutoInterruptOnFind().Build(); !errors.Is(err, ufo.ErrInterruptionUnavailable) {
+		t.Errorf("auto recovery build = %v; want ErrInterruptionUnavailable", err)
+	}
+}

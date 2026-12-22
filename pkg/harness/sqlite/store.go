@@ -27,7 +27,7 @@ var _ harness.PartsStore = (*sqliteStore)(nil)
 // Store is a store backed by SQLite. Call Close when done using it.
 type Store interface {
 	harness.Store
-	harness.ConversationLookupStore
+	harness.InterruptionStore
 	Close() error
 }
 
@@ -178,6 +178,16 @@ func (s *sqliteStore) AcceptTurn(ctx context.Context, conversationUID, input str
 func (s *sqliteStore) StartTurn(ctx context.Context, turnUID string) error {
 	return requireTurnUpdate(s.db.ExecContext(ctx, `
 		UPDATE turns SET status = 'running' WHERE uid = ? AND status = 'accepted'`, turnUID))
+}
+
+func (s *sqliteStore) MarkInterruptedIfNeeded(ctx context.Context, conversationUID string) (int64, error) {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE turns SET status = 'interrupted'
+		WHERE conversation_uid = ? AND status = 'running'`, conversationUID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 func (s *sqliteStore) FailTurn(ctx context.Context, turnUID, reason string) error {

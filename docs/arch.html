@@ -132,7 +132,7 @@
     </figure>
     <h3>What the built harness does</h3>
     <ul>
-      <li><code>h.Conversation(ctx)</code> creates an empty conversation. Keep <code>conversation.UID()</code> to reopen it with <code>h.FindConversation(ctx, uid)</code>. Lookup does not modify the store. It finds conversations even if they have no turns and returns <code>ufo.ErrConversationNotFound</code> for an unknown UID.</li>
+      <li><code>h.Conversation(ctx)</code> creates an empty conversation. Keep <code>conversation.UID()</code> to reopen it with <code>h.FindConversation(ctx, uid)</code>. Lookup finds conversations even if they have no turns and returns <code>ufo.ErrConversationNotFound</code> for an unknown UID. It does not modify the store unless you opt in to <a href="#crash-recovery">crash recovery on lookup</a>.</li>
       <li><code>TrySubmit</code> reserves the conversation and calls <code>Store.AcceptTurn</code> before starting background work. <code>SubmitResult.Turn()</code> and <code>SubmitResult.LiveTurn()</code> return handles to the same turn with the same stable <code>UID()</code>. If the conversation is busy in this harness, the input is neither queued nor saved, and both methods return <code>ufo.ErrConversationBusy</code>.</li>
       <li>The harness reads only completed history and passes it to the runner separately from the current input. It calls <code>Store.StartTurn</code> before invoking the runner. If either step fails, the runner is not called.</li>
       <li><code>Runner.Run</code> returns all steps at once. With a <code>PartsStore</code> and a <code>StreamingRunner</code>, the runner instead passes each step to a save callback and returns the final reply separately. The harness does not execute tools. <code>Store.CompleteTurn</code> saves the remaining steps and the completed state in one transaction. If a turn fails, the harness tries to record the failure with <code>Store.FailTurn</code>; already committed steps remain stored.</li>
@@ -190,6 +190,13 @@
     <p>Use <code>ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().Build()</code> to observe an existing database without creating or migrating it. A read-only harness needs no runner, does not recover work, and rejects conversation creation and turn submission with <code>ErrReadOnly</code>. SQLite supports <code>FindConversation</code> in both modes. Both modes also expose completed transcripts through <code>Harness.History(ctx, conversationUID)</code>. A fresh <code>WithInMemoryStore()</code> cannot be built in read-only mode.</p>
     <p>Call <code>Harness.Close(ctx)</code> at shutdown. It stops new store operations, waits for accepted turns and in-progress store calls, and runs provider cleanup once. Canceling the context stops waiting, not shutdown or the accepted work. Call <code>Close</code> again to wait for the result.</p>
     <p>SQLite stores conversations in <code>conversations</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Conversation and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. UFO does not version or migrate the SQLite schema. If a database was created with an incompatible schema, use a new file. Both store variants track the same states, but only the file-backed store preserves them across process exits.</p>
+    <h3 id="crash-recovery">Reopen a conversation after a crash</h3>
+    <p>Use the same file-backed SQLite store and the saved conversation UID. Make sure the previous writer has stopped before marking turns interrupted. UFO does not enforce exclusive writer ownership across processes.</p>
+    <ul>
+      <li><strong>Manual:</strong> On a writable harness, use <code>h.(ufo.ConversationInterrupter).MarkInterruptedIfNeeded(ctx, uid)</code> to mark stale running turns and get the number changed. Then use <code>h.FindConversation(ctx, uid)</code> to reopen the conversation.</li>
+      <li><strong>On lookup:</strong> Add <code>WithAutoInterruptOnFind()</code> to the builder. Then <code>FindConversation</code> marks stale running turns in the requested conversation before returning it. Building the harness alone does not mark any turns.</li>
+    </ul>
+    <p>Both paths change only <code>running</code> turns to <code>interrupted</code>. They preserve saved parts, leave <code>accepted</code> turns unchanged, and never replay work. If the conversation has an active turn in the current harness, recovery returns <code>ErrConversationBusy</code>. New turns use completed history, not partial output. Read-only harnesses never mark turns. Custom stores need <code>ufo.InterruptionStore</code> to support marking.</p>
   </section>
 
   <section id="limits">
@@ -198,8 +205,8 @@
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
         <tr><th scope="row">Runners</th><td>The library does not provide a backend. Supply your own <code>ufo.Runner</code>; <code>LlmRunner</code> and the fixed-reply runner are examples inside this repository, not part of the public API. The standalone fake harness still bypasses locking and storage.</td></tr>
-        <tr><th scope="row">History</th><td>History contains only completed transcripts. It does not include accepted, running, or failed turns and is not streamed.</td></tr>
-        <tr><th scope="row">Restart recovery</th><td>UFO does not look up turns by UID, deduplicate submissions, or recover unfinished turns yet. Reopening a database makes completed history available, but does not resume a turn.</td></tr>
+        <tr><th scope="row">History</th><td>History contains only completed transcripts. It does not include accepted, running, failed, or interrupted turns and is not streamed.</td></tr>
+        <tr><th scope="row">Restart recovery</th><td>UFO can <a href="#crash-recovery">mark stale running turns interrupted</a>, but it does not resume or replay unfinished turns, look up turns by UID, or deduplicate submissions.</td></tr>
         <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
         <tr><th scope="row">Writer ownership</th><td>Callers must ensure that only one writable harness uses a database at a time. Other harnesses can observe it in read-only mode. UFO does not enforce writer ownership: busy tracking is local to one harness, and busy submissions aren’t queued.</td></tr>
       </tbody>
