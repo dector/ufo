@@ -51,6 +51,7 @@
     <nav aria-label="On this page">
       <a href="#packages">Packages</a> ·
       <a href="#lifecycle">Turn lifecycle</a> ·
+      <a href="#storage">Storage</a> ·
       <a href="#limits">Current limits</a> ·
       <a href="#quickstart">Quickstart</a>
     </nav>
@@ -61,7 +62,7 @@
     <figure>
       <svg class="diagram" viewBox="0 0 460 340" role="img" aria-labelledby="packages-title packages-desc">
         <title id="packages-title">UFO package dependencies</title>
-        <desc id="packages-desc">The API caller imports ufo. The internal fake package also imports ufo and provides a fake runner and a standalone fake harness. The public ufo package exposes constructors and re-exports types from ufo/pkg/harness, where the turn engine and in-memory store live.</desc>
+        <desc id="packages-desc">The API caller and internal fake package import ufo. The public ufo package uses the turn engine and store contract in ufo/pkg/harness and the SQLite implementation in ufo/pkg/harness/sqlite. The SQLite implementation depends on the store contract, not the other way around.</desc>
         <defs>
           <marker id="package-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
@@ -69,7 +70,9 @@
         </defs>
         <path class="edge" d="M119 82 V109 Q119 125 135 125 H205 V151" marker-end="url(#package-arrow)"/>
         <path class="edge" d="M341 82 V109 Q341 125 325 125 H255 V151" marker-end="url(#package-arrow)"/>
-        <path class="edge" d="M230 210 V254" marker-end="url(#package-arrow)"/>
+        <path class="edge" d="M180 210 V230 H109 V254" marker-end="url(#package-arrow)"/>
+        <path class="edge" d="M280 210 V230 H351 V254" marker-end="url(#package-arrow)"/>
+        <path class="edge" d="M254 286 H207" marker-end="url(#package-arrow)"/>
         <rect class="node" x="22" y="22" width="194" height="60" rx="8"/>
         <text class="label" x="119" y="47">API caller</text>
         <text x="119" y="68">Imports ufo</text>
@@ -79,9 +82,12 @@
         <rect class="node primary" x="120" y="152" width="220" height="58" rx="8"/>
         <text class="label" x="230" y="177">ufo</text>
         <text x="230" y="197">Constructors and types</text>
-        <rect class="node" x="100" y="255" width="260" height="62" rx="8"/>
-        <text class="label" x="230" y="281">ufo/pkg/harness</text>
-        <text x="230" y="303">Turn engine and in-memory store</text>
+        <rect class="node" x="12" y="255" width="194" height="62" rx="8"/>
+        <text class="label" x="109" y="281">ufo/pkg/harness</text>
+        <text x="109" y="303">Engine and store contract</text>
+        <rect class="node" x="254" y="255" width="194" height="62" rx="8"/>
+        <text class="label" x="351" y="281">ufo/pkg/harness/sqlite</text>
+        <text x="351" y="303">SQLite implementation</text>
       </svg>
       <figcaption>Import <code>ufo</code> for the public API. The builder requires both <code>WithRunner</code> and <code>WithStore</code>; <code>Build()</code> returns an error if either is missing. The fakes are available only inside the repository.</figcaption>
     </figure>
@@ -107,7 +113,7 @@
         <path class="edge" d="M129 440 V465" marker-end="url(#turn-arrow)"/>
         <path class="edge" d="M334 440 V465" marker-end="url(#turn-arrow)"/>
         <rect class="node" x="118" y="22" width="224" height="44" rx="8"/>
-        <text class="label" x="230" y="50">Harness.Session(id)</text>
+        <text class="label" x="230" y="50">Create or get a session</text>
         <rect class="node primary" x="96" y="90" width="268" height="46" rx="8"/>
         <text class="label" x="230" y="119">Session.TrySubmit(ctx, text)</text>
         <path class="node" d="M230 159 L336 205 L230 251 L124 205 Z"/>
@@ -133,14 +139,20 @@
     </figure>
     <h3>What the built harness does</h3>
     <ul>
-      <li><code>Session(id)</code> gets a handle without reading or writing session data.</li>
+      <li><code>h.Session(ctx)</code> creates an empty session and returns a handle. Keep <code>session.UID()</code> to reopen the same thread with <code>h.GetSession(uid)</code>. Getting a handle does not read, create, or validate the session; a turn for an unknown UID cannot be saved.</li>
       <li><code>TrySubmit</code> reserves the session and starts the turn without waiting for it to finish. If that ID is already busy in the same harness, the input is neither queued nor saved. <code>IsSessionBusy()</code> reports the rejection and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
       <li>Canceling the submission context does not stop an already accepted turn. Canceling the context passed to <code>Wait</code> stops only that wait, not the turn.</li>
-      <li>Every store must implement <code>History</code>. The harness reads the session’s saved turns in order and passes them to <code>Runner.Run</code> separately from the current input. A session with no saved turns gets empty history.</li>
+      <li>Stores implement <code>CreateSession</code>, <code>History</code>, and <code>AppendTurn</code>. The harness reads the session’s saved turns in order and passes them to <code>Runner.Run</code> separately from the current input. A session with no saved turns gets empty history.</li>
       <li><code>Runner.Run</code> returns a <code>ufo.RunResult</code> with an ordered <code>Steps</code> slice. The harness does not execute tools. It saves the user input and all steps together via <code>Store.AppendTurn</code>.</li>
       <li>The session stays busy through reading history, running, and saving. If reading history fails, the runner is not called. A successful result must end with an <code>AssistantStep</code>; <code>Wait</code> returns its text after saving, or an error.</li>
       <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls.</li>
     </ul>
+  </section>
+
+  <section id="storage">
+    <h2>Session storage</h2>
+    <p><code>ufo.NewSQLiteStore(path)</code> opens or creates a file-backed database. Keep the database file and the session UID to resume a thread after restarting. <code>ufo.NewInMemoryStore()</code> creates a private SQLite database with the same schema; its contents are lost when closed. Both constructors return an error on failure. Call <code>Close()</code> when you’re done with the store.</p>
+    <p>SQLite stores threads in <code>sessions</code>, turns in <code>turns</code>, and their ordered steps and calls in <code>turn_steps</code> and <code>tool_calls</code>. Session and turn UIDs are 16-character NanoIDs. Tool-call IDs come from the runner and are scoped to one turn. Each completed turn and all its steps and calls are saved in one transaction.</p>
   </section>
 
   <section id="limits">
@@ -149,8 +161,8 @@
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
         <tr><th scope="row">Runners</th><td>There is no bundled backend. Supply your own <code>ufo.Runner</code>, or use the fixed-reply runner inside this repository. The standalone fake harness still bypasses locking and storage.</td></tr>
-        <tr><th scope="row">Storage</th><td>The built-in store keeps successful turns in memory and loses them on restart. History includes all steps reported by the runner and is not streamed. If the runner returns an error, the turn isn’t saved.</td></tr>
-        <tr><th scope="row">Raw tool data</th><td>The built-in store copies argument and output bytes on write and read. It does not redact or truncate them. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
+        <tr><th scope="row">History</th><td>History includes all steps reported by the runner and is not streamed. If the runner returns an error, the turn isn’t saved.</td></tr>
+        <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
         <tr><th scope="row">Session exclusivity</th><td>Busy tracking is scoped to one built harness. It is not shared across harnesses or processes, even if they use the same store. Busy submissions aren’t queued.</td></tr>
       </tbody>
     </table>
@@ -173,7 +185,11 @@
 
 <span class="go-keyword">func</span> main() {
     ctx := context.Background()
-    store := ufo.NewInMemoryStore()
+    store, err := ufo.NewInMemoryStore()
+    <span class="go-keyword">if</span> err != nil {
+        log.Fatal(err)
+    }
+    <span class="go-keyword">defer</span> store.Close()
     h, err := ufo.NewBuilder().
         WithStore(store).
         WithRunner(ufake.NewRunner(<span class="go-string">"fake reply"</span>)).
@@ -182,8 +198,13 @@
         log.Fatal(err)
     }
 
+    session, err := h.Session(ctx)
+    <span class="go-keyword">if</span> err != nil {
+        log.Fatal(err)
+    }
+
     <span class="go-comment">// Submission errors are separate from turn execution errors.</span>
-    turn, err := h.Session(<span class="go-string">"demo"</span>).TrySubmit(ctx, <span class="go-string">"Hello!"</span>).Turn()
+    turn, err := session.TrySubmit(ctx, <span class="go-string">"Hello!"</span>).Turn()
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
@@ -192,7 +213,7 @@
         log.Fatal(err)
     }
 
-    history, err := store.History(ctx, <span class="go-string">"demo"</span>)
+    history, err := store.History(ctx, session.UID())
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
@@ -235,7 +256,7 @@
     },
 }, nil</code></pre>
     <h3>Build and use a harness from your own code</h3>
-    <p>Use the public builder with your own runner instead of importing <code>internal/ufake</code>. This example echoes the input and ignores history. A conversational runner can use the history to build context for the current input. Reuse the built harness across requests so they share the same busy-session state.</p>
+    <p>This example uses a file-backed store and an echo runner. Create a new thread with <code>h.Session(ctx)</code> and keep its UID. Pass that UID to <code>ask</code> to use the same thread, even after reopening the database. Reuse one harness across requests to share busy-session tracking, and close the returned store at shutdown.</p>
     <pre><code><span class="go-keyword">package</span> example
 
 <span class="go-keyword">import</span> (
@@ -250,15 +271,21 @@
     <span class="go-keyword">return</span> ufo.RunResult{Steps: []ufo.TurnStep{ufo.AssistantStep{Text: input}}}, nil
 }
 
-<span class="go-keyword">func</span> newHarness() (ufo.Harness, error) {
-    <span class="go-keyword">return</span> ufo.NewBuilder().
-        WithStore(ufo.NewInMemoryStore()).
-        WithRunner(echoRunner{}).
-        Build()
+<span class="go-keyword">func</span> newHarness(path string) (ufo.Harness, ufo.SQLiteStore, error) {
+    store, err := ufo.NewSQLiteStore(path)
+    <span class="go-keyword">if</span> err != nil {
+        <span class="go-keyword">return</span> nil, nil, err
+    }
+    h, err := ufo.NewBuilder().WithStore(store).WithRunner(echoRunner{}).Build()
+    <span class="go-keyword">if</span> err != nil {
+        store.Close()
+        <span class="go-keyword">return</span> nil, nil, err
+    }
+    <span class="go-keyword">return</span> h, store, nil
 }
 
-<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, h ufo.Harness, sessionID, text string) (string, error) {
-    result := h.Session(sessionID).TrySubmit(submitCtx, text)
+<span class="go-keyword">func</span> ask(submitCtx, waitCtx context.Context, h ufo.Harness, sessionUID, text string) (string, error) {
+    result := h.GetSession(sessionUID).TrySubmit(submitCtx, text)
     <span class="go-keyword">if</span> result.IsSessionBusy() {
         <span class="go-comment">// The input was not queued; the caller decides whether to retry.</span>
         <span class="go-keyword">return</span> <span class="go-string">""</span>, ufo.ErrSessionBusy
