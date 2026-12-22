@@ -44,7 +44,7 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 	var session ufo.Session
 	var pending ufo.LiveTurn
 
-	fmt.Fprintln(out, "Shuffled echo demo. Use /new to start, /close to end a thread, or Ctrl+D to exit.")
+	fmt.Fprintln(out, "Shuffled echo demo. Use /new to start, /export to print completed turns as JSON, /close to end a thread, or Ctrl+D to exit.")
 	for {
 		switch state {
 		case noThread:
@@ -78,6 +78,10 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 			threadID = session.UID()
 			state = threadReady
 			fmt.Fprintf(out, "Opened %s. Send a message or use /close.\n", threadID)
+		case state == threadReady && command == "/export":
+			if err := exportSession(ctx, out, store, threadID); err != nil {
+				fmt.Fprintln(out, "Error:", err)
+			}
 		case state == threadReady && command == "/close":
 			fmt.Fprintf(out, "Closed %s.\n", threadID)
 			session = nil
@@ -87,7 +91,7 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 		case command == "/new":
 			fmt.Fprintln(out, "A thread is already open. Use /close first.")
 		case strings.HasPrefix(command, "/"):
-			fmt.Fprintln(out, "Unknown command. Use /close to end this thread.")
+			fmt.Fprintln(out, "Unknown command. Use /export to print completed turns or /close to end this thread.")
 		default:
 			turn, err := session.TrySubmit(ctx, input).LiveTurn()
 			if err != nil {
