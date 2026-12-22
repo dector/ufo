@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -221,6 +223,14 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 			text = "Assistant finished"
 		case ufo.ToolStarted:
 			text = fmt.Sprintf("Tool %s started", event.Call.Name)
+			if event.Call.Name == "Read" {
+				var args bytes.Buffer
+				if json.Compact(&args, event.Call.Arguments) == nil {
+					text += " with " + args.String()
+				} else {
+					text += " (arguments unavailable)"
+				}
+			}
 		case ufo.ToolFinished:
 			text = fmt.Sprintf("Tool %s finished (%s)", event.Tool.Call.Name, event.Tool.Result.Status)
 		case ufo.TurnCompleted:
