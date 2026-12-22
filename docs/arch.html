@@ -137,8 +137,8 @@
       <li><code>TrySubmit</code> reserves the session and starts the turn without waiting for it to finish. If that ID is already busy in the same harness, the input is neither queued nor saved. <code>IsSessionBusy()</code> reports the rejection and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
       <li>Canceling the submission context does not stop an already accepted turn. Canceling the context passed to <code>Wait</code> stops only that wait, not the turn.</li>
       <li>Every store must implement <code>History</code>. The harness reads the session’s saved turns in order and passes them to <code>Runner.Run</code> separately from the current input. A session with no saved turns gets empty history.</li>
-      <li><code>Runner.Run</code> returns a <code>ufo.RunResult</code> with the reply and any tool calls the runner made, in call order. The harness does not execute tools. It saves the input, reply, and tool calls together via <code>Store.AppendTurn</code>.</li>
-      <li>The session stays busy through reading history, running, and saving. If reading history fails, the runner is not called. <code>Wait</code> returns only the saved reply string or an error.</li>
+      <li><code>Runner.Run</code> returns a <code>ufo.RunResult</code> with an ordered <code>Steps</code> slice. The harness does not execute tools. It saves the user input and all steps together via <code>Store.AppendTurn</code>.</li>
+      <li>The session stays busy through reading history, running, and saving. If reading history fails, the runner is not called. A successful result must end with an <code>AssistantStep</code>; <code>Wait</code> returns its text after saving, or an error.</li>
       <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls.</li>
     </ul>
   </section>
@@ -149,7 +149,8 @@
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
         <tr><th scope="row">Runners</th><td>There is no bundled backend. Supply your own <code>ufo.Runner</code>, or use the fixed-reply runner inside this repository. The standalone fake harness still bypasses locking and storage.</td></tr>
-        <tr><th scope="row">Storage</th><td>The built-in store keeps successful turns in memory and loses them on restart. History includes any tool calls reported by the runner. If the runner returns an error, neither the reply nor the calls are saved.</td></tr>
+        <tr><th scope="row">Storage</th><td>The built-in store keeps successful turns in memory and loses them on restart. History includes all steps reported by the runner and is not streamed. If the runner returns an error, the turn isn’t saved.</td></tr>
+        <tr><th scope="row">Raw tool data</th><td>The built-in store copies argument and output bytes on write and read. It does not redact or truncate them. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
         <tr><th scope="row">Session exclusivity</th><td>Busy tracking is scoped to one built harness. It is not shared across harnesses or processes, even if they use the same store. Busy submissions aren’t queued.</td></tr>
       </tbody>
     </table>
@@ -196,19 +197,41 @@
         log.Fatal(err)
     }
     <span class="go-keyword">for</span> _, exchange := range history {
-        fmt.Printf(<span class="go-string">"You: %s\nAssistant: %s\n"</span>, exchange.Input, exchange.Reply)
-        <span class="go-keyword">for</span> _, call := range exchange.ToolCalls {
-            fmt.Printf(<span class="go-string">"  ↳ %s (%s)\n"</span>, call.Name, call.Status)
+        fmt.Printf(<span class="go-string">"You: %s\n"</span>, exchange.Input)
+        <span class="go-keyword">for</span> _, step := range exchange.Steps {
+            <span class="go-keyword">switch</span> step := step.(type) {
+            <span class="go-keyword">case</span> ufo.AssistantStep:
+                <span class="go-keyword">if</span> step.Text != <span class="go-string">""</span> {
+                    fmt.Printf(<span class="go-string">"Assistant: %s\n"</span>, step.Text)
+                }
+                <span class="go-keyword">for</span> _, call := range step.ToolCalls {
+                    fmt.Printf(<span class="go-string">"  Call %s: %s\n"</span>, call.ID, call.Name)
+                }
+            <span class="go-keyword">case</span> ufo.ToolResultStep:
+                fmt.Printf(<span class="go-string">"  Result for %s (%s): %s\n"</span>, step.CallID, step.Status, step.Summary)
+            }
         }
     }
 }</code></pre>
-    <h3>Report tool activity from a runner</h3>
-    <p>Use <code>ufo.ToolCallSucceeded</code> for a successful invocation and <code>ufo.ToolCallFailed</code> for a failed one. These are string-backed <code>ufo.ToolCallStatus</code> constants with values <code>"succeeded"</code> and <code>"failed"</code>; the empty value is unspecified.</p>
-    <p>A failed tool call can still be part of a successful turn. For example, a runner that can explain a tool failure could return:</p>
+    <h3>Report ordered steps from a runner</h3>
+    <p>A <code>HistoryTurn</code> has the user’s <code>Input</code> and the same ordered <code>Steps</code> the runner reported. An <code>AssistantStep</code> can have text, a batch of tool calls, or both. A <code>ToolResultStep</code> uses <code>CallID</code> to match a tool call’s <code>ID</code>, so results can arrive in a different order than the calls.</p>
+    <p>Put <code>ufo.ToolCallSucceeded</code> or <code>ufo.ToolCallFailed</code> on the result. A failed tool call can still be part of a saved turn if the runner returns a final reply instead of an error. Tool calls can carry raw JSON in <code>Arguments</code>, and results can carry raw bytes in <code>Output</code>. Use <code>Summary</code> for display.</p>
+    <p>For example, a runner could return the following (import <code>encoding/json</code> for <code>json.RawMessage</code>):</p>
     <pre><code><span class="go-keyword">return</span> ufo.RunResult{
-    Reply: <span class="go-string">"I couldn’t fetch the weather."</span>,
-    ToolCalls: []ufo.ToolCall{
-        {Name: <span class="go-string">"get_weather"</span>, Status: ufo.ToolCallFailed},
+    Steps: []ufo.TurnStep{
+        ufo.AssistantStep{
+            Text: <span class="go-string">"I’ll check the weather."</span>,
+            ToolCalls: []ufo.ToolCall{{
+                ID: <span class="go-string">"weather-1"</span>, Name: <span class="go-string">"get_weather"</span>,
+                Arguments: json.RawMessage(<span class="go-string">`{"city":"Berlin"}`</span>),
+            }},
+        },
+        ufo.ToolResultStep{
+            CallID: <span class="go-string">"weather-1"</span>, Status: ufo.ToolCallFailed,
+            Summary: <span class="go-string">"The service timed out."</span>,
+            Output: []byte(<span class="go-string">"upstream timeout"</span>),
+        },
+        ufo.AssistantStep{Text: <span class="go-string">"I couldn’t fetch the weather."</span>},
     },
 }, nil</code></pre>
     <h3>Build and use a harness from your own code</h3>
@@ -224,7 +247,7 @@
 <span class="go-keyword">type</span> echoRunner <span class="go-keyword">struct</span>{}
 
 <span class="go-keyword">func</span> (echoRunner) Run(_ context.Context, _ string, input string, _ []ufo.HistoryTurn) (ufo.RunResult, error) {
-    <span class="go-keyword">return</span> ufo.RunResult{Reply: input}, nil
+    <span class="go-keyword">return</span> ufo.RunResult{Steps: []ufo.TurnStep{ufo.AssistantStep{Text: input}}}, nil
 }
 
 <span class="go-keyword">func</span> newHarness() (ufo.Harness, error) {
