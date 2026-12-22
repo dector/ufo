@@ -18,6 +18,8 @@ type fakeHarness struct {
 	logger *slog.Logger
 }
 
+func (h fakeHarness) IsReadOnly() bool { return false }
+
 func (h fakeHarness) Session(ctx context.Context) (ufo.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -33,6 +35,10 @@ func (h fakeHarness) GetSession(id string) ufo.Session {
 	logger := h.logger.With("session_id", id)
 	logger.Info("fake harness: session requested")
 	return fakeSession{logger: logger, id: id}
+}
+
+func (h fakeHarness) History(ctx context.Context, _ string) ([]ufo.HistoryTurn, error) {
+	return nil, ctx.Err()
 }
 
 type fakeSession struct {

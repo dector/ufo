@@ -7,6 +7,8 @@ import (
 
 type (
 	Harness               = harness.Harness
+	HistoryStore          = harness.HistoryStore
+	ReadOnlySQLiteStore   = sqlite.ReadOnlyStore
 	Session               = harness.Session
 	SubmitResult          = harness.SubmitResult
 	Turn                  = harness.Turn
@@ -52,13 +54,19 @@ const (
 
 var (
 	ErrSessionBusy          = harness.ErrSessionBusy
+	ErrReadOnly             = harness.ErrReadOnly
 	ErrLivePartsUnavailable = harness.ErrLivePartsUnavailable
 	ErrTurnEventsLagged     = harness.ErrTurnEventsLagged
 )
 
-// NewBuilder creates a builder that requires a runner and a store.
+// NewBuilder creates a builder for a writable or read-only harness.
 func NewBuilder() HarnessBuilder {
 	return harness.NewBuilder()
+}
+
+// NewReadOnlySQLiteStore opens an existing database without creating or migrating it.
+func NewReadOnlySQLiteStore(path string) (ReadOnlySQLiteStore, error) {
+	return sqlite.NewReadOnly(path)
 }
 
 // NewInMemoryStore creates a private, empty SQLite database in memory.
@@ -67,6 +75,7 @@ func NewInMemoryStore() (InMemoryStore, error) {
 }
 
 // NewSQLiteStore opens or creates a SQLite database at path.
+// Callers must ensure that only one writable harness uses the database at a time.
 func NewSQLiteStore(path string) (SQLiteStore, error) {
 	return sqlite.New(path)
 }

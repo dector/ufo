@@ -16,6 +16,8 @@ type turnHarness struct {
 	busy map[string]struct{}
 }
 
+func (h *turnHarness) IsReadOnly() bool { return false }
+
 func (h *turnHarness) Session(ctx context.Context) (Session, error) {
 	uid, err := h.store.CreateSession(ctx)
 	if err != nil {
@@ -26,6 +28,10 @@ func (h *turnHarness) Session(ctx context.Context) (Session, error) {
 
 func (h *turnHarness) GetSession(uid string) Session {
 	return turnSession{harness: h, id: uid}
+}
+
+func (h *turnHarness) History(ctx context.Context, sessionID string) ([]HistoryTurn, error) {
+	return h.store.History(ctx, sessionID)
 }
 
 type turnSession struct {

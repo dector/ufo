@@ -30,6 +30,52 @@ type Store interface {
 	Close() error
 }
 
+// ReadOnlyStore reads completed history from an existing SQLite database.
+// Call Close when done using it.
+type ReadOnlyStore interface {
+	harness.HistoryStore
+	Close() error
+}
+
+// NewReadOnly opens an existing SQLite database without creating it or migrating it.
+func NewReadOnly(path string) (ReadOnlyStore, error) {
+	dsn, err := fileDSN(path)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, fmt.Errorf("ufo: open read-only SQLite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ufo: open read-only SQLite: %w", err)
+	}
+	return readOnlyStore{store: &sqliteStore{db: db}}, nil
+}
+
+type readOnlyStore struct {
+	store *sqliteStore
+}
+
+func (s readOnlyStore) History(ctx context.Context, sessionID string) ([]harness.HistoryTurn, error) {
+	return s.store.History(ctx, sessionID)
+}
+
+func (s readOnlyStore) Close() error { return s.store.Close() }
+
+func fileDSN(path string) (string, error) {
+	if path == "" {
+		return "", errors.New("ufo: SQLite path is empty")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("ufo: resolve SQLite path: %w", err)
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String(), nil
+}
+
 // NewInMemory creates a private, empty SQLite database in memory.
 func NewInMemory() (Store, error) {
 	return New(":memory:")
@@ -39,14 +85,11 @@ func NewInMemory() (Store, error) {
 func New(path string) (Store, error) {
 	dsn := "file::memory:"
 	if path != ":memory:" {
-		if path == "" {
-			return nil, errors.New("ufo: SQLite path is empty")
-		}
-		abs, err := filepath.Abs(path)
+		var err error
+		dsn, err = fileDSN(path)
 		if err != nil {
-			return nil, fmt.Errorf("ufo: resolve SQLite path: %w", err)
+			return nil, err
 		}
-		dsn = (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String()
 	}
 
 	db, err := sql.Open("sqlite", dsn+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")

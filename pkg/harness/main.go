@@ -13,9 +13,18 @@ var ErrSessionBusy = errors.New("ufo: session busy")
 // ErrLivePartsUnavailable is returned by PartsIter when the store cannot read saved parts.
 var ErrLivePartsUnavailable = errors.New("ufo: store does not support live parts")
 
+// ErrReadOnly is returned when an operation would write through a read-only harness.
+var ErrReadOnly = errors.New("ufo: harness is read-only")
+
 // Harness provides handles to conversations by ID.
+// Callers must ensure that only one writable harness uses a given store at a time.
+// UFO does not enforce exclusive ownership, even across processes.
 type Harness interface {
+	HistoryStore
+	// IsReadOnly reports the configured mode, not store health or writer ownership.
+	IsReadOnly() bool
 	// Session creates an empty session with a newly allocated UID.
+	// A read-only harness returns ErrReadOnly.
 	Session(ctx context.Context) (Session, error)
 	// GetSession returns a handle for uid without reading or writing session data.
 	GetSession(uid string) Session
@@ -27,7 +36,7 @@ type Session interface {
 	// TrySubmit reserves the session and stores the input before accepting the turn.
 	// It does not wait for the runner. The session stays busy through finalization.
 	// If the same ID is already busy in this harness, TrySubmit rejects the input
-	// without saving or queuing it.
+	// without saving or queuing it. A read-only session rejects with ErrReadOnly.
 	// The context controls submission only. Accepted turns survive process exit
 	// with a file-backed SQLite store, but are not automatically recovered.
 	TrySubmit(ctx context.Context, text string) SubmitResult
@@ -139,8 +148,11 @@ type FinishedTool struct {
 
 // HarnessBuilder configures and builds a harness.
 type HarnessBuilder interface {
-	WithStore(store Store) HarnessBuilder
+	WithStore(store HistoryStore) HarnessBuilder
 	WithRunner(runner Runner) HarnessBuilder
+	// ReadOnly disables writes and recovery and does not require a runner.
+	ReadOnly() HarnessBuilder
+	// Build requires a Store and runner in writable mode, or just a HistoryStore in read-only mode.
 	Build() (Harness, error)
 }
 
@@ -205,8 +217,16 @@ type CompletedTurn struct {
 	Steps []TurnStep
 }
 
+// HistoryStore reads completed session history without modifying the store.
+type HistoryStore interface {
+	// History returns a snapshot of the session's completed turns in storage order.
+	// A session with no completed turns returns an empty history without an error.
+	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
+}
+
 // Store records turn acceptance and outcomes. Implementations must support concurrent calls.
 type Store interface {
+	HistoryStore
 	CreateSession(ctx context.Context) (uid string, err error)
 	// AcceptTurn records the input for an existing session and allocates a stable turn UID.
 	AcceptTurn(ctx context.Context, sessionUID, input string) (uid string, err error)
@@ -218,9 +238,6 @@ type Store interface {
 	FailTurn(ctx context.Context, turnUID, reason string) error
 	// AppendTurn saves an already completed turn without running it.
 	AppendTurn(ctx context.Context, sessionUID string, turn CompletedTurn) error
-	// History returns a snapshot of the session's completed turns in storage order.
-	// A session with no completed turns returns an empty history without an error.
-	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
 }
 
 // PartsStore is an optional Store that supports incremental transcript writes and reads.
