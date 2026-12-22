@@ -70,8 +70,10 @@ func (r LlmRunner) runTool(ctx context.Context, tool tools.Tool, call ufo.ToolCa
 		result.Status = ufo.ToolCallFailed
 		result.Summary = "Failed: " + safeLlmErrorText(err.Error(), r.apiKey, 400)
 		output = result.Summary
-	} else {
+	} else if tool.Name == "Read" {
 		result.Summary = fmt.Sprintf("Read %d bytes", len(output))
+	} else {
+		result.Summary = fmt.Sprintf("Returned %d bytes", len(output))
 	}
 	result.Output = []byte(output)
 	if err := save(result); err != nil {
@@ -109,10 +111,15 @@ func responsesTool(tool tools.Tool) (map[string]any, error) {
 	if len(required) > 0 {
 		parameters["required"] = required
 	}
-	return map[string]any{
+	declaration := map[string]any{
 		"type":        "function",
 		"name":        tool.Name,
 		"description": tool.Description,
 		"parameters":  parameters,
-	}, nil
+	}
+	if len(required) < len(tool.InputSchema.Fields) {
+		// Responses strict mode requires every property to be required.
+		declaration["strict"] = false
+	}
+	return declaration, nil
 }

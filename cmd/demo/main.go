@@ -43,10 +43,10 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	read := tools.Read()
-	runner.toolRegistry = map[tools.ToolID]tools.Tool{read.ID: read}
-	fmt.Fprintln(out, "Host Read is enabled. Files this process can read may be sent to the model provider and saved in the transcript.")
-	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model, read), "LLM demo", "LLM", true)
+	read, listFiles := tools.Read(), tools.ListFiles()
+	runner.toolRegistry = map[tools.ToolID]tools.Tool{read.ID: read, listFiles.ID: listFiles}
+	fmt.Fprintln(out, "Host Read and ListFiles are enabled. File contents and directory listings may be sent to the model provider and saved in the transcript.")
+	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model, read, listFiles), "LLM demo", "LLM", true)
 }
 
 func llmSessionOptions(model ufo.Model, selection ...tools.Tool) ufo.SessionOptions {
@@ -223,7 +223,7 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 			text = "Assistant finished"
 		case ufo.ToolStarted:
 			text = fmt.Sprintf("Tool %s started", event.Call.Name)
-			if event.Call.Name == "Read" {
+			if event.Call.Name == "Read" || event.Call.Name == "ListFiles" {
 				var args bytes.Buffer
 				if json.Compact(&args, event.Call.Arguments) == nil {
 					text += " with " + args.String()
