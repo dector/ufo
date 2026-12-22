@@ -188,7 +188,7 @@
     <table>
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
-        <tr><th scope="row">Runners</th><td>There is no bundled backend. Supply your own <code>ufo.Runner</code>, or use the fixed-reply runner inside this repository. The standalone fake harness still bypasses locking and storage.</td></tr>
+        <tr><th scope="row">Runners</th><td>The library does not provide a backend. Supply your own <code>ufo.Runner</code>; <code>LlmRunner</code> and the fixed-reply runner are examples inside this repository, not part of the public API. The standalone fake harness still bypasses locking and storage.</td></tr>
         <tr><th scope="row">History</th><td>History contains only completed transcripts. It does not include accepted, running, or failed turns and is not streamed.</td></tr>
         <tr><th scope="row">Restart recovery</th><td>UFO does not look up turns by UID, deduplicate submissions, or recover unfinished turns yet. The planned recovery will start turns still marked <code>accepted</code> and mark leftover <code>running</code> turns <code>interrupted</code> without replaying them.</td></tr>
         <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
@@ -199,6 +199,14 @@
 
   <section id="quickstart">
     <h2>Quickstart</h2>
+    <h3>Run the demo with a model backend</h3>
+    <p>From the repository root, <code>go run ./cmd/demo</code> starts in echo mode. To use an OpenAI-compatible backend, put these settings in <code>.env.local</code> in the working directory. The repository ignores this file; don't commit your API key.</p>
+    <pre><code>OPENAPI_URL=https://example.invalid/v1
+API_KEY=replace-me
+MODEL=replace-me
+REASONING=medium</code></pre>
+    <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. <code>REASONING</code> is optional and is sent as <code>reasoning.effort</code> when set.</p>
+    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The demo's <code>LlmRunner</code> sends the user and assistant messages from completed turns in that thread, followed by the new message. It reads the backend's event stream but displays one text reply after completion. The demo doesn't run tools or display partial tokens. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
     <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the session’s history.</p>
     <pre><code><span class="go-keyword">package</span> main

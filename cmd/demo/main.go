@@ -38,14 +38,14 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	return runChatWithRunner(ctx, in, out, runner, "LLM demo (backend calls not implemented)")
+	return runChatWithRunner(ctx, in, out, runner, "LLM demo", "LLM")
 }
 
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
-	return runChatWithRunner(ctx, in, out, echoRunner{}, "Shuffled echo demo")
+	return runChatWithRunner(ctx, in, out, echoRunner{}, "Shuffled echo demo", "Echo")
 }
 
-func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, title string) error {
+func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, title, replyLabel string) error {
 	store, err := ufo.NewInMemoryStore()
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 		case threadReady:
 			fmt.Fprintf(out, "[%s] > ", threadID)
 		case turnRunning:
-			err := showTurn(ctx, out, pending)
+			err := showTurn(ctx, out, pending, replyLabel)
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
@@ -122,7 +122,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 	}
 }
 
-func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
+func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn, replyLabel string) error {
 	var events sync.WaitGroup
 	if live, ok := turn.(ufo.EventTurn); ok {
 		dim := canDim(out)
@@ -130,12 +130,12 @@ func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
 		out = shared
 		events.Go(func() { showEvents(ctx, shared, live, dim) })
 	}
-	err := showParts(ctx, out, turn)
+	err := showParts(ctx, out, turn, replyLabel)
 	events.Wait() // Keep this turn's debug lines above the next prompt.
 	return err
 }
 
-func showParts(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
+func showParts(ctx context.Context, out io.Writer, turn ufo.LiveTurn, replyLabel string) error {
 	for part, err := range turn.PartsIter(ctx) {
 		if err != nil {
 			return err
@@ -143,7 +143,7 @@ func showParts(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
 		if part.Tool != nil {
 			fmt.Fprintf(out, "  Tool  %-8s  %s\n", part.Tool.Call.Name, part.Tool.Result.Summary)
 		} else if part.Assistant != nil {
-			fmt.Fprintf(out, "  Echo  %s\n", part.Assistant.Text)
+			fmt.Fprintf(out, "  %s  %s\n", replyLabel, part.Assistant.Text)
 		}
 	}
 	return nil
