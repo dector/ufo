@@ -56,7 +56,8 @@ func NewBuilder() HarnessBuilder {
 // Runner produces replies. Calls for different sessions may run concurrently.
 // The context retains submission values, but not its cancellation or deadline.
 type Runner interface {
-	Run(ctx context.Context, sessionID, input string) (reply string, err error)
+	// Run receives the current input separately from the session's prior saved turns.
+	Run(ctx context.Context, sessionID, input string, history []HistoryTurn) (reply string, err error)
 }
 
 // CompletedTurn is a successful exchange to be saved together.
@@ -65,9 +66,12 @@ type CompletedTurn struct {
 	Reply string
 }
 
-// Store saves completed turns. Implementations must support concurrent calls.
+// Store reads and saves completed turns. Implementations must support concurrent calls.
 type Store interface {
 	AppendTurn(ctx context.Context, sessionID string, turn CompletedTurn) error
+	// History returns a snapshot of the session's saved turns in the order they were stored.
+	// A session with no saved turns returns an empty history without an error.
+	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
 }
 
 // ToolCall describes a tool invocation within a turn.
@@ -86,12 +90,10 @@ type HistoryTurn struct {
 // InMemoryStore is the contract for an in-memory store.
 type InMemoryStore interface {
 	Store
-	// History returns a snapshot of saved turns in the order they were stored.
-	// ToolCalls is empty because tool capture is not supported yet.
-	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
 }
 
 // NewInMemoryStore creates an empty store that is lost when the process exits.
+// Its history does not contain tool calls yet.
 func NewInMemoryStore() InMemoryStore {
 	return &memoryStore{turns: make(map[string][]CompletedTurn)}
 }

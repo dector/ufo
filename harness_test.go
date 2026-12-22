@@ -13,7 +13,7 @@ import (
 
 type runnerFunc func(context.Context, string, string) (string, error)
 
-func (f runnerFunc) Run(ctx context.Context, id, input string) (string, error) {
+func (f runnerFunc) Run(ctx context.Context, id, input string, _ []ufo.HistoryTurn) (string, error) {
 	return f(ctx, id, input)
 }
 
@@ -21,6 +21,10 @@ type storeFunc func(context.Context, string, ufo.CompletedTurn) error
 
 func (f storeFunc) AppendTurn(ctx context.Context, id string, turn ufo.CompletedTurn) error {
 	return f(ctx, id, turn)
+}
+
+func (storeFunc) History(context.Context, string) ([]ufo.HistoryTurn, error) {
+	return nil, nil
 }
 
 // TestBuilderRequiresStoreAndRunner checks that callers must provide both dependencies.

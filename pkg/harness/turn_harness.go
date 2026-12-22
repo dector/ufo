@@ -42,22 +42,28 @@ func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
 }
 
 func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *runningTurn) {
-	reply, err := h.runner.Run(ctx, sessionID, input)
-	if err == nil {
-		if saveErr := h.store.AppendTurn(ctx, sessionID, CompletedTurn{Input: input, Reply: reply}); saveErr != nil {
-			err = fmt.Errorf("ufo: save turn: %w", saveErr)
-		}
-	}
-	if err == nil {
-		turn.reply = reply
-	}
-	turn.err = err
+	turn.reply, turn.err = h.runAndSave(ctx, sessionID, input)
 
 	// Publish the result while holding the same lock used to reserve the session.
 	h.mu.Lock()
 	delete(h.busy, sessionID)
 	close(turn.done)
 	h.mu.Unlock()
+}
+
+func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string) (string, error) {
+	history, err := h.store.History(ctx, sessionID)
+	if err != nil {
+		return "", fmt.Errorf("ufo: read history: %w", err)
+	}
+	reply, err := h.runner.Run(ctx, sessionID, input, history)
+	if err != nil {
+		return "", err
+	}
+	if err := h.store.AppendTurn(ctx, sessionID, CompletedTurn{Input: input, Reply: reply}); err != nil {
+		return "", fmt.Errorf("ufo: save turn: %w", err)
+	}
+	return reply, nil
 }
 
 type submission struct {

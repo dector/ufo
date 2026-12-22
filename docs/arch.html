@@ -92,7 +92,7 @@
     <figure>
       <svg class="diagram" viewBox="0 0 460 520" role="img" aria-labelledby="turn-title turn-desc">
         <title id="turn-title">Turn lifecycle of a harness created by the builder</title>
-        <desc id="turn-desc">Get a session handle and try to submit. If the session is busy, Turn returns ErrSessionBusy. On acceptance, Turn returns a handle while work runs in the background. A successful reply must be saved before Wait returns it. The session stays reserved until the work finishes, including the save. Other errors and cancellation are described below.</desc>
+        <desc id="turn-desc">Get a session handle and try to submit. If the session is busy, Turn returns ErrSessionBusy. On acceptance, Turn returns a handle while work runs in the background. The harness loads the session history, calls the runner, and saves a successful reply before Wait returns it. The session stays reserved until the work finishes, including the save. Other errors and cancellation are described below.</desc>
         <defs>
           <marker id="turn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
@@ -124,7 +124,7 @@
         <text class="label" x="129" y="410">Caller: Turn().Wait(ctx)</text>
         <text x="129" y="430">Waits for the outcome</text>
         <rect class="node" x="248" y="387" width="173" height="53" rx="8"/>
-        <text class="label" x="334.5" y="410">Call Runner.Run</text>
+        <text class="label" x="334.5" y="410">Load history, run</text>
         <text x="334.5" y="430">Store saves on success</text>
         <rect class="node primary" x="79" y="466" width="302" height="40" rx="8"/>
         <text class="label" x="230" y="492">Wait returns saved reply or error</text>
@@ -136,7 +136,8 @@
       <li><code>Session(id)</code> gets a handle without reading or writing session data.</li>
       <li><code>TrySubmit</code> reserves the session and starts the turn without waiting for it to finish. If that ID is already busy in the same harness, the input is neither queued nor saved. <code>IsSessionBusy()</code> reports the rejection and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
       <li>Canceling the submission context does not stop an already accepted turn. Canceling the context passed to <code>Wait</code> stops only that wait, not the turn.</li>
-      <li>The session stays busy until the turn finishes, including saving the input and reply together via <code>Store.AppendTurn</code>. If the runner or store returns an error, <code>Wait</code> returns an error instead of a reply.</li>
+      <li>Every store must implement <code>History</code>. The harness reads the session’s saved turns in order and passes them to <code>Runner.Run</code> separately from the current input. A session with no saved turns gets empty history.</li>
+      <li>The session stays busy through reading history, running, and saving the input and reply together via <code>Store.AppendTurn</code>. If reading history fails, the runner is not called. If the runner or store returns an error, <code>Wait</code> returns an error instead of a reply.</li>
       <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls.</li>
     </ul>
   </section>
@@ -147,7 +148,7 @@
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
         <tr><th scope="row">Runners</th><td>There is no bundled backend. Supply your own <code>ufo.Runner</code>, or use the fixed-reply runner inside this repository. The standalone fake harness still bypasses locking and storage.</td></tr>
-        <tr><th scope="row">Storage</th><td>The built-in store is in-memory and append-only. It loses all turns on restart and has no history API. Failed turns aren’t saved.</td></tr>
+        <tr><th scope="row">Storage</th><td>The built-in store keeps successful turns in memory and loses them on restart. Failed turns aren’t saved. History includes a <code>ToolCalls</code> field, but the built-in store leaves it empty; tool capture is not supported yet.</td></tr>
         <tr><th scope="row">Session exclusivity</th><td>Busy tracking is scoped to one built harness. It is not shared across harnesses or processes, even if they use the same store. Busy submissions aren’t queued.</td></tr>
       </tbody>
     </table>
@@ -156,7 +157,7 @@
   <section id="quickstart">
     <h2>Quickstart</h2>
     <h3>Build a harness with a fixed-reply runner</h3>
-    <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints <code>fake reply</code> after the harness saves the exchange in memory.</p>
+    <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the session’s history.</p>
     <pre><code><span class="go-keyword">package</span> main
 
 <span class="go-keyword">import</span> (
@@ -170,8 +171,9 @@
 
 <span class="go-keyword">func</span> main() {
     ctx := context.Background()
+    store := ufo.NewInMemoryStore()
     h, err := ufo.NewBuilder().
-        WithStore(ufo.NewInMemoryStore()).
+        WithStore(store).
         WithRunner(ufake.NewRunner(<span class="go-string">"fake reply"</span>)).
         Build()
     <span class="go-keyword">if</span> err != nil {
@@ -184,14 +186,20 @@
         log.Fatal(err)
     }
 
-    reply, err := turn.Wait(ctx)
+    <span class="go-keyword">if</span> _, err := turn.Wait(ctx); err != nil {
+        log.Fatal(err)
+    }
+
+    history, err := store.History(ctx, <span class="go-string">"demo"</span>)
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
     }
-    fmt.Println(reply)
+    <span class="go-keyword">for</span> _, exchange := range history {
+        fmt.Printf(<span class="go-string">"You: %s\nAssistant: %s\n"</span>, exchange.Input, exchange.Reply)
+    }
 }</code></pre>
     <h3>Build and use a harness from your own code</h3>
-    <p>Use the public builder with your own runner instead of importing <code>internal/ufake</code>. This example echoes the input. Reuse the built harness across requests so they share the same busy-session state.</p>
+    <p>Use the public builder with your own runner instead of importing <code>internal/ufake</code>. This example echoes the input and ignores history. A conversational runner can use the history to build context for the current input. Reuse the built harness across requests so they share the same busy-session state.</p>
     <pre><code><span class="go-keyword">package</span> example
 
 <span class="go-keyword">import</span> (
@@ -202,7 +210,7 @@
 
 <span class="go-keyword">type</span> echoRunner <span class="go-keyword">struct</span>{}
 
-<span class="go-keyword">func</span> (echoRunner) Run(_ context.Context, _ string, input string) (string, error) {
+<span class="go-keyword">func</span> (echoRunner) Run(_ context.Context, _ string, input string, _ []ufo.HistoryTurn) (string, error) {
     <span class="go-keyword">return</span> input, nil
 }
 

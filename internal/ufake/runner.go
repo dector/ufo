@@ -15,6 +15,6 @@ type fixedRunner struct {
 	reply string
 }
 
-func (r fixedRunner) Run(context.Context, string, string) (string, error) {
+func (r fixedRunner) Run(context.Context, string, string, []ufo.HistoryTurn) (string, error) {
 	return r.reply, nil
 }

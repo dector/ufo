@@ -1,0 +1,95 @@
+package ufo_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"ufo"
+)
+
+type historyRunnerFunc func(context.Context, string, string, []ufo.HistoryTurn) (string, error)
+
+func (f historyRunnerFunc) Run(ctx context.Context, id, input string, history []ufo.HistoryTurn) (string, error) {
+	return f(ctx, id, input, history)
+}
+
+func TestRunnerReceivesPriorSavedTurns(t *testing.T) {
+	ctx := context.Background()
+	seen := make(chan []ufo.HistoryTurn, 1)
+	runner := historyRunnerFunc(func(_ context.Context, _, input string, history []ufo.HistoryTurn) (string, error) {
+		seen <- history
+		if input == "What's my name?" && len(history) > 0 && history[0].Input == "My name is Sam" {
+			return "Sam", nil
+		}
+		return "OK", nil
+	})
+	h := buildHarness(t, runner, ufo.NewInMemoryStore())
+
+	for _, tc := range []struct {
+		id, input, reply string
+		prior            []ufo.HistoryTurn
+	}{
+		{id: "one", input: "My name is Sam", reply: "OK"},
+		{id: "two", input: "My name is Alex", reply: "OK"},
+		{id: "one", input: "I'm back", reply: "OK", prior: []ufo.HistoryTurn{
+			{Input: "My name is Sam", Reply: "OK"},
+		}},
+		{id: "one", input: "What's my name?", reply: "Sam", prior: []ufo.HistoryTurn{
+			{Input: "My name is Sam", Reply: "OK"},
+			{Input: "I'm back", Reply: "OK"},
+		}},
+	} {
+		turn := acceptedTurn(t, h.Session(tc.id).TrySubmit(ctx, tc.input))
+		expectReply(t, turn, tc.reply)
+		got := <-seen
+		if !slices.EqualFunc(got, tc.prior, func(a, b ufo.HistoryTurn) bool {
+			return a.Input == b.Input && a.Reply == b.Reply && slices.Equal(a.ToolCalls, b.ToolCalls)
+		}) {
+			t.Errorf("runner history for %q in %q = %+v, want %+v", tc.input, tc.id, got, tc.prior)
+		}
+	}
+}
+
+type historyReadStore struct {
+	ufo.Store
+	read func(context.Context, string) ([]ufo.HistoryTurn, error)
+}
+
+func (s historyReadStore) History(ctx context.Context, id string) ([]ufo.HistoryTurn, error) {
+	return s.read(ctx, id)
+}
+
+func TestHistoryReadFailureSkipsRunnerAndReleasesSession(t *testing.T) {
+	ctx := context.Background()
+	failure := errors.New("test history error")
+	store := ufo.NewInMemoryStore()
+	failRead := true
+	reads := historyReadStore{Store: store, read: func(ctx context.Context, id string) ([]ufo.HistoryTurn, error) {
+		if failRead {
+			return nil, failure
+		}
+		return store.History(ctx, id)
+	}}
+	runs := make(chan string, 2)
+	h := buildHarness(t, runnerFunc(func(_ context.Context, _, input string) (string, error) {
+		runs <- input
+		return "OK", nil
+	}), reads)
+	session := h.Session("one")
+
+	turn := acceptedTurn(t, session.TrySubmit(ctx, "first"))
+	if reply, err := turn.Wait(ctx); reply != "" || !errors.Is(err, failure) {
+		t.Fatalf("Wait() = (%q, %v), want an empty reply and the history error", reply, err)
+	}
+	expectNoCall(t, runs, "runner call after history read failed")
+	if history, err := store.History(ctx, "one"); err != nil || len(history) != 0 {
+		t.Fatalf("History() = (%+v, %v), want an empty history", history, err)
+	}
+
+	failRead = false
+	turn = acceptedTurn(t, session.TrySubmit(ctx, "retry"))
+	expectReply(t, turn, "OK")
+	expectCall(t, runs, "retry")
+}
