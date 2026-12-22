@@ -41,7 +41,7 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 	state := noThread
 	var threadID string
 	var session ufo.Session
-	var pending ufo.Turn
+	var pending ufo.LiveTurn
 
 	fmt.Fprintln(out, "Shuffled echo demo. Use /new to start, /close to end a thread, or Ctrl+D to exit.")
 	for {
@@ -51,7 +51,7 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 		case threadReady:
 			fmt.Fprintf(out, "[%s] > ", threadID)
 		case turnRunning:
-			err := showTurn(ctx, out, store, threadID, pending)
+			err := showTurn(ctx, out, pending)
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
@@ -88,7 +88,7 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 		case strings.HasPrefix(command, "/"):
 			fmt.Fprintln(out, "Unknown command. Use /close to end this thread.")
 		default:
-			turn, err := session.TrySubmit(ctx, input).Turn()
+			turn, err := session.TrySubmit(ctx, input).LiveTurn()
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue
@@ -99,27 +99,16 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 }
 
-func showTurn(ctx context.Context, out io.Writer, store ufo.Store, threadID string, turn ufo.Turn) error {
-	reply, err := turn.Wait(ctx)
-	if err != nil {
-		return err
-	}
-	history, err := store.History(ctx, threadID)
-	if err != nil {
-		return fmt.Errorf("read saved turn: %w", err)
-	}
-
-	toolNames := make(map[string]string)
-	for _, step := range history[len(history)-1].Steps {
-		switch step := step.(type) {
-		case ufo.AssistantStep:
-			for _, call := range step.ToolCalls {
-				toolNames[call.ID] = call.Name
-			}
-		case ufo.ToolResultStep:
-			fmt.Fprintf(out, "  Tool  %-8s  %s\n", toolNames[step.CallID], step.Summary)
+func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
+	for part, err := range turn.PartsIter(ctx) {
+		if err != nil {
+			return err
+		}
+		if part.Tool != nil {
+			fmt.Fprintf(out, "  Tool  %-8s  %s\n", part.Tool.Call.Name, part.Tool.Result.Summary)
+		} else if part.Assistant != nil {
+			fmt.Fprintf(out, "  Echo  %s\n", part.Assistant.Text)
 		}
 	}
-	fmt.Fprintf(out, "  Echo  %s\n", reply)
 	return nil
 }

@@ -22,6 +22,8 @@ type sqliteStore struct {
 	db *sql.DB
 }
 
+var _ harness.PartsStore = (*sqliteStore)(nil)
+
 // Store is a store backed by SQLite. Call Close when done using it.
 type Store interface {
 	harness.Store
@@ -175,7 +177,11 @@ func (s *sqliteStore) CompleteTurn(ctx context.Context, turnUID string, steps []
 		RETURNING seq`, turnUID).Scan(&seq); err != nil {
 		return err
 	}
-	if err := insertSteps(ctx, tx, seq, steps); err != nil {
+	pos, err := nextStepPosition(ctx, tx, seq)
+	if err != nil {
+		return err
+	}
+	if err := insertSteps(ctx, tx, seq, pos, steps); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -196,14 +202,42 @@ func (s *sqliteStore) AppendTurn(ctx context.Context, sessionUID string, turn ha
 	}); err != nil {
 		return err
 	}
-	if err := insertSteps(ctx, tx, seq, turn.Steps); err != nil {
+	if err := insertSteps(ctx, tx, seq, 0, turn.Steps); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func insertSteps(ctx context.Context, tx *sql.Tx, seq int64, steps []harness.TurnStep) error {
-	for pos, step := range steps {
+func (s *sqliteStore) AppendTurnStep(ctx context.Context, turnUID string, step harness.TurnStep) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var seq int64
+	if err := tx.QueryRowContext(ctx, `SELECT seq FROM turns WHERE uid = ? AND status = 'running'`, turnUID).Scan(&seq); err != nil {
+		return err
+	}
+	pos, err := nextStepPosition(ctx, tx, seq)
+	if err != nil {
+		return err
+	}
+	if err := insertStep(ctx, tx, seq, pos, step); err != nil {
+		return fmt.Errorf("step %d: %w", pos, err)
+	}
+	return tx.Commit()
+}
+
+func nextStepPosition(ctx context.Context, tx *sql.Tx, seq int64) (int, error) {
+	var pos int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position) + 1, 0) FROM turn_steps WHERE turn_seq = ?`, seq).Scan(&pos)
+	return pos, err
+}
+
+func insertSteps(ctx context.Context, tx *sql.Tx, seq int64, start int, steps []harness.TurnStep) error {
+	for i, step := range steps {
+		pos := start + i
 		if err := insertStep(ctx, tx, seq, pos, step); err != nil {
 			return fmt.Errorf("step %d: %w", pos, err)
 		}
@@ -242,6 +276,48 @@ func insertStep(ctx context.Context, tx *sql.Tx, seq int64, pos int, step harnes
 		}
 	}
 	return fmt.Errorf("invalid step type %T", step)
+}
+
+func (s *sqliteStore) ReadTurnParts(ctx context.Context, turnUID string, afterPosition int64) ([]harness.SavedPart, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT s.position, s.kind, COALESCE(s.assistant_text, ''),
+		       COALESCE(s.call_uid, ''), COALESCE(s.result_status, ''), COALESCE(s.result_summary, ''), s.result_output,
+		       COALESCE(c.name, ''), c.arguments
+		  FROM turns t
+		  JOIN turn_steps s ON s.turn_seq = t.seq
+		  LEFT JOIN tool_calls c ON c.turn_seq = s.turn_seq AND c.call_uid = s.call_uid
+		 WHERE t.uid = ? AND s.position > ?
+		   AND (s.kind = 'tool_result' OR s.assistant_text <> '' OR NOT EXISTS (
+		       SELECT 1 FROM tool_calls declared WHERE declared.turn_seq = s.turn_seq AND declared.step_pos = s.position
+		   ))
+		 ORDER BY s.position LIMIT 32`, turnUID, afterPosition)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var parts []harness.SavedPart
+	for rows.Next() {
+		var part harness.SavedPart
+		var kind, text, id, status, summary, name string
+		var output, arguments []byte
+		if err := rows.Scan(&part.Position, &kind, &text, &id, &status, &summary, &output, &name, &arguments); err != nil {
+			return nil, err
+		}
+		switch kind {
+		case "assistant":
+			part.Assistant = &harness.AssistantStep{Text: text}
+		case "tool_result":
+			part.Tool = &harness.FinishedTool{
+				Call:   harness.ToolCall{ID: id, Name: name, Arguments: arguments},
+				Result: harness.ToolResultStep{CallID: id, Status: harness.ToolCallStatus(status), Summary: summary, Output: output},
+			}
+		default:
+			return nil, fmt.Errorf("invalid stored step kind %q", kind)
+		}
+		parts = append(parts, part)
+	}
+	return parts, rows.Err()
 }
 
 func (s *sqliteStore) History(ctx context.Context, sessionUID string) ([]harness.HistoryTurn, error) {

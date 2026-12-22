@@ -41,31 +41,47 @@ var echoTools = [...]struct {
 	}},
 }
 
-func (echoRunner) Run(_ context.Context, _, input string, _ []ufo.HistoryTurn) (ufo.RunResult, error) {
+func (r echoRunner) Run(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn) (ufo.RunResult, error) {
+	var steps []ufo.TurnStep
+	final, err := r.RunStreaming(ctx, sessionID, input, history, func(step ufo.TurnStep) error {
+		steps = append(steps, step)
+		return nil
+	})
+	if err != nil {
+		return ufo.RunResult{}, err
+	}
+	return ufo.RunResult{Steps: append(steps, final)}, nil
+}
+
+func (echoRunner) RunStreaming(_ context.Context, _, input string, _ []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
 	hash := fnv.New64a()
 	_, _ = hash.Write([]byte(input))
 	rng := rand.New(rand.NewPCG(replaySeed, hash.Sum64()))
 
+	var selected []int
 	var calls []ufo.ToolCall
-	var results []ufo.TurnStep
-	for _, tool := range echoTools {
+	for i, tool := range echoTools {
 		if rng.IntN(100) < tool.chance {
+			selected = append(selected, i)
 			calls = append(calls, ufo.ToolCall{ID: tool.name, Name: tool.name})
-			results = append(results, ufo.ToolResultStep{
-				CallID:  tool.name,
-				Status:  ufo.ToolCallSucceeded,
-				Summary: tool.run(input),
-			})
 		}
 	}
-
-	var steps []ufo.TurnStep
 	if len(calls) > 0 {
-		steps = append(steps, ufo.AssistantStep{ToolCalls: calls})
-		steps = append(steps, results...)
+		if err := save(ufo.AssistantStep{ToolCalls: calls}); err != nil {
+			return ufo.AssistantStep{}, err
+		}
 	}
-	steps = append(steps, ufo.AssistantStep{Text: shuffleWords(input, rng)})
-	return ufo.RunResult{Steps: steps}, nil
+	for _, i := range selected {
+		tool := echoTools[i]
+		if err := save(ufo.ToolResultStep{
+			CallID:  tool.name,
+			Status:  ufo.ToolCallSucceeded,
+			Summary: tool.run(input),
+		}); err != nil {
+			return ufo.AssistantStep{}, err
+		}
+	}
+	return ufo.AssistantStep{Text: shuffleWords(input, rng)}, nil
 }
 
 func shuffleWords(input string, rng *rand.Rand) string {

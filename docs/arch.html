@@ -98,7 +98,7 @@
     <figure>
       <svg class="diagram" viewBox="0 0 460 352" role="img" aria-labelledby="turn-title turn-desc">
         <title id="turn-title">Stored turn states</title>
-        <desc id="turn-desc">A busy session or a submission error rejects the input without starting the runner. Otherwise the harness stores the input and turn UID as accepted. It records running before calling the runner. It saves the transcript and completed state together on success, or records failed on error. An accepted turn can also fail before the runner starts.</desc>
+        <desc id="turn-desc">A busy session or a submission error rejects the input without starting the runner. Otherwise the harness stores the input and turn UID as accepted. It records running before calling the runner. A streaming runner can save steps while running. The harness saves the final reply with the completed state, or records failed on error. An accepted turn can also fail before the runner starts.</desc>
         <defs>
           <marker id="turn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
@@ -120,10 +120,10 @@
         <text x="120" y="154">Input and UID saved</text>
         <rect class="node primary" x="22" y="193" width="196" height="57" rx="8"/>
         <text class="label" x="120" y="217">running</text>
-        <text x="120" y="238">Saved before Runner.Run</text>
+        <text x="120" y="238">Saved before runner starts</text>
         <rect class="node primary" x="22" y="277" width="196" height="57" rx="8"/>
         <text class="label" x="120" y="301">completed</text>
-        <text x="120" y="322">Saved with transcript</text>
+        <text x="120" y="322">Saved with final reply</text>
         <rect class="node reject" x="268" y="277" width="170" height="57" rx="8"/>
         <text class="label" x="353" y="301">failed</text>
         <text x="353" y="322">Failure recorded</text>
@@ -133,12 +133,29 @@
     <h3>What the built harness does</h3>
     <ul>
       <li><code>h.Session(ctx)</code> creates an empty session. Keep <code>session.UID()</code> to reopen the same thread with <code>h.GetSession(uid)</code>. Getting a handle does not validate the UID; submitting to an unknown session fails when the store tries to accept the turn.</li>
-      <li><code>TrySubmit</code> reserves the session and calls <code>Store.AcceptTurn</code> before starting background work. On success, <code>SubmitResult.Turn()</code> returns a handle with a stable <code>UID()</code>. If that session is busy in the same harness, the input is neither queued nor saved and <code>Turn()</code> returns <code>ufo.ErrSessionBusy</code>.</li>
-      <li>The harness reads only completed history and passes it to <code>Runner.Run</code> separately from the current input. It calls <code>Store.StartTurn</code> before invoking the runner. If either step fails, the runner is not called.</li>
-      <li>The runner returns ordered steps ending in an <code>AssistantStep</code>. The harness does not execute tools. <code>Store.CompleteTurn</code> saves the steps and the completed state in one transaction. If the turn fails, the harness tries to record the failure with <code>Store.FailTurn</code>.</li>
+      <li><code>TrySubmit</code> reserves the session and calls <code>Store.AcceptTurn</code> before starting background work. <code>SubmitResult.Turn()</code> and <code>SubmitResult.LiveTurn()</code> return handles to the same turn with the same stable <code>UID()</code>. If the session is busy in this harness, the input is neither queued nor saved, and both methods return <code>ufo.ErrSessionBusy</code>.</li>
+      <li>The harness reads only completed history and passes it to the runner separately from the current input. It calls <code>Store.StartTurn</code> before invoking the runner. If either step fails, the runner is not called.</li>
+      <li><code>Runner.Run</code> returns all steps at once. With a <code>PartsStore</code> and a <code>StreamingRunner</code>, the runner instead passes each step to a save callback and returns the final reply separately. The harness does not execute tools. <code>Store.CompleteTurn</code> saves the remaining steps and the completed state in one transaction. If a turn fails, the harness tries to record the failure with <code>Store.FailTurn</code>; already committed steps remain stored.</li>
       <li>The session stays busy through finalization. <code>Wait</code> returns the saved reply or an error. Canceling the submission context after acceptance does not stop the turn. Canceling the wait context stops only that wait.</li>
       <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls. <code>Store.AppendTurn</code> remains available for saving an already completed turn directly.</li>
     </ul>
+    <h3>Read finished parts as they are saved</h3>
+    <p><code>LiveTurn.PartsIter(ctx)</code> reads from the beginning of the same stored transcript, then waits for more parts. It yields assistant text and tool calls paired with their results, not tool declarations on their own or partial tokens. The iterator ends after draining the saved parts; it reports a turn failure or read error through the loop. Breaking or canceling the iterator does not cancel the turn. On SQLite, ordinary runners still work, but their parts appear only after completion. A custom store without <code>PartsStore</code> can still serve <code>Wait</code>, but does not support iteration.</p>
+    <pre><code>turn, err := session.TrySubmit(ctx, text).LiveTurn()
+<span class="go-keyword">if</span> err != nil {
+    <span class="go-keyword">return</span> err
+}
+<span class="go-keyword">for</span> part, err := range turn.PartsIter(ctx) {
+    <span class="go-keyword">if</span> err != nil {
+        <span class="go-keyword">return</span> err
+    }
+    <span class="go-keyword">if</span> part.Tool != nil {
+        fmt.Println(part.Tool.Call.Name, part.Tool.Result.Summary)
+    } <span class="go-keyword">else</span> {
+        fmt.Println(part.Assistant.Text)
+    }
+}</code></pre>
+    <p>Run <code>go run ./cmd/demo</code> for a client that reads saved parts this way. The iterator is tied to the live turn handle; there is no reconnect or turn recovery API.</p>
   </section>
 
   <section id="storage">

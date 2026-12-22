@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"sync"
 )
 
@@ -55,13 +56,14 @@ func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
 		return submission{err: fmt.Errorf("ufo: accept turn: %w", err)}
 	}
 
-	turn := &runningTurn{id: id, done: make(chan struct{})}
+	parts, _ := h.store.(PartsStore)
+	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{})}
 	go h.run(context.WithoutCancel(ctx), s.id, text, turn)
 	return submission{turn: turn}
 }
 
 func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *runningTurn) {
-	turn.reply, turn.err = h.runAndSave(ctx, sessionID, turn.id, input)
+	turn.reply, turn.err = h.runAndSave(ctx, sessionID, input, turn)
 	if turn.err != nil {
 		if err := h.store.FailTurn(ctx, turn.id, turn.err.Error()); err != nil {
 			turn.err = errors.Join(turn.err, fmt.Errorf("ufo: record turn failure: %w", err))
@@ -75,23 +77,49 @@ func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *ru
 	h.mu.Unlock()
 }
 
-func (h *turnHarness) runAndSave(ctx context.Context, sessionID, turnID, input string) (string, error) {
+func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string, turn *runningTurn) (string, error) {
 	history, err := h.store.History(ctx, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("ufo: read history: %w", err)
 	}
-	if err := h.store.StartTurn(ctx, turnID); err != nil {
+	if err := h.store.StartTurn(ctx, turn.id); err != nil {
 		return "", fmt.Errorf("ufo: start turn: %w", err)
 	}
-	result, err := h.runner.Run(ctx, sessionID, input, history)
-	if err != nil {
-		return "", err
+	var steps []TurnStep
+	if runner, ok := h.runner.(StreamingRunner); ok && turn.parts != nil {
+		var saveErr error
+		final, err := runner.RunStreaming(ctx, sessionID, input, history, func(step TurnStep) error {
+			if saveErr == nil {
+				if err := turn.parts.AppendTurnStep(ctx, turn.id, step); err != nil {
+					saveErr = fmt.Errorf("ufo: save turn step: %w", err)
+				} else {
+					turn.notifyPart()
+				}
+			}
+			return saveErr
+		})
+		if saveErr != nil && !errors.Is(err, saveErr) {
+			err = errors.Join(err, saveErr)
+		}
+		if err != nil {
+			return "", err
+		}
+		if len(final.ToolCalls) != 0 {
+			return "", errors.New("ufo: streaming runner final reply must not declare tool calls")
+		}
+		steps = []TurnStep{final}
+	} else {
+		result, err := h.runner.Run(ctx, sessionID, input, history)
+		if err != nil {
+			return "", err
+		}
+		steps = result.Steps
 	}
-	reply, ok := finalAssistantText(result.Steps)
+	reply, ok := finalAssistantText(steps)
 	if !ok {
 		return "", errors.New("ufo: runner result must end with an assistant step")
 	}
-	if err := h.store.CompleteTurn(ctx, turnID, result.Steps); err != nil {
+	if err := h.store.CompleteTurn(ctx, turn.id, steps); err != nil {
 		return "", fmt.Errorf("ufo: complete turn: %w", err)
 	}
 	return reply, nil
@@ -112,7 +140,7 @@ func finalAssistantText(steps []TurnStep) (string, bool) {
 }
 
 type submission struct {
-	turn Turn
+	turn LiveTurn
 	err  error
 }
 
@@ -120,11 +148,79 @@ func (s submission) IsSessionBusy() bool { return s.err == ErrSessionBusy }
 
 func (s submission) Turn() (Turn, error) { return s.turn, s.err }
 
+func (s submission) LiveTurn() (LiveTurn, error) { return s.turn, s.err }
+
 type runningTurn struct {
 	id    string
 	done  chan struct{}
 	reply string
 	err   error
+	parts PartsStore
+
+	mu      sync.Mutex
+	changed chan struct{}
+}
+
+func (t *runningTurn) notifyPart() {
+	t.mu.Lock()
+	close(t.changed)
+	t.changed = make(chan struct{})
+	t.mu.Unlock()
+}
+
+func (t *runningTurn) PartsIter(ctx context.Context) iter.Seq2[SavedPart, error] {
+	return func(yield func(SavedPart, error) bool) {
+		if t.parts == nil {
+			yield(SavedPart{}, ErrLivePartsUnavailable)
+			return
+		}
+		after := int64(-1)
+		for {
+			if err := ctx.Err(); err != nil {
+				yield(SavedPart{}, err)
+				return
+			}
+			// Capture the wakeup before reading so a commit cannot be missed.
+			t.mu.Lock()
+			changed := t.changed
+			t.mu.Unlock()
+			finished := false
+			select {
+			case <-t.done:
+				finished = true
+			default:
+			}
+			parts, err := t.parts.ReadTurnParts(ctx, t.id, after)
+			if err != nil {
+				yield(SavedPart{}, err)
+				return
+			}
+			for _, part := range parts {
+				if err := ctx.Err(); err != nil {
+					yield(SavedPart{}, err)
+					return
+				}
+				if !yield(part, nil) {
+					return
+				}
+				after = part.Position
+			}
+			if len(parts) != 0 {
+				continue
+			}
+			if finished {
+				if t.err != nil {
+					yield(SavedPart{}, t.err)
+				}
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-changed:
+			case <-t.done:
+			}
+		}
+	}
 }
 
 func (t *runningTurn) UID() string { return t.id }

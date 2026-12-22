@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"iter"
 )
 
 // ErrSessionBusy indicates that the session already has a turn in progress.
 var ErrSessionBusy = errors.New("ufo: session busy")
+
+// ErrLivePartsUnavailable is returned by PartsIter when the store cannot read saved parts.
+var ErrLivePartsUnavailable = errors.New("ufo: store does not support live parts")
 
 // Harness provides handles to conversations by ID.
 type Harness interface {
@@ -36,6 +40,9 @@ type SubmitResult interface {
 	// Turn returns the accepted turn or the submission error.
 	// For a busy result, it returns ErrSessionBusy.
 	Turn() (Turn, error)
+	// LiveTurn returns the same accepted turn with access to saved parts.
+	// Like Turn, it returns the submission error if the input was rejected.
+	LiveTurn() (LiveTurn, error)
 }
 
 // Turn is a handle to an accepted turn.
@@ -45,6 +52,28 @@ type Turn interface {
 	// Wait returns the saved reply or the turn's error.
 	// Canceling the context stops waiting without canceling the turn.
 	Wait(ctx context.Context) (string, error)
+}
+
+// LiveTurn adds iteration over the saved parts of an accepted turn.
+type LiveTurn interface {
+	Turn
+	// PartsIter starts at the beginning, yields committed parts in transcript order,
+	// and waits for more until the turn finishes. A read or turn error ends iteration.
+	// Breaking or canceling stops only this iterator, not the turn.
+	PartsIter(ctx context.Context) iter.Seq2[SavedPart, error]
+}
+
+// SavedPart is an assistant message or a finished tool call. Exactly one is set.
+type SavedPart struct {
+	Position  int64          // Zero-based transcript step position; positions need not be consecutive.
+	Assistant *AssistantStep // Text only; tool declarations alone are not streamed.
+	Tool      *FinishedTool
+}
+
+// FinishedTool pairs a tool call with its saved success or failure result.
+type FinishedTool struct {
+	Call   ToolCall
+	Result ToolResultStep
 }
 
 // HarnessBuilder configures and builds a harness.
@@ -66,6 +95,17 @@ type Runner interface {
 	Run(ctx context.Context, sessionID, input string, history []HistoryTurn) (RunResult, error)
 }
 
+// StreamingRunner is an optional Runner that can save steps before it finishes.
+// A harness with a PartsStore uses RunStreaming in place of Run.
+type StreamingRunner interface {
+	Runner
+	// RunStreaming saves steps synchronously and in transcript order. Save a tool
+	// declaration before its result, and stop on a save error. Return the final
+	// assistant reply instead of saving it; the harness commits it with completion.
+	// Do not call save concurrently or after RunStreaming returns.
+	RunStreaming(ctx context.Context, sessionID, input string, history []HistoryTurn, save func(TurnStep) error) (AssistantStep, error)
+}
+
 // RunResult contains the steps of a turn in order. The last step must be an AssistantStep.
 type RunResult struct {
 	Steps []TurnStep
@@ -84,7 +124,7 @@ type Store interface {
 	AcceptTurn(ctx context.Context, sessionUID, input string) (uid string, err error)
 	// StartTurn marks an accepted turn as running before execution.
 	StartTurn(ctx context.Context, turnUID string) error
-	// CompleteTurn saves the transcript and marks a running turn completed atomically.
+	// CompleteTurn appends the remaining steps and marks a running turn completed atomically.
 	CompleteTurn(ctx context.Context, turnUID string, steps []TurnStep) error
 	// FailTurn records why an accepted or running turn failed.
 	FailTurn(ctx context.Context, turnUID, reason string) error
@@ -93,6 +133,17 @@ type Store interface {
 	// History returns a snapshot of the session's completed turns in storage order.
 	// A session with no completed turns returns an empty history without an error.
 	History(ctx context.Context, sessionID string) ([]HistoryTurn, error)
+}
+
+// PartsStore is an optional Store that supports incremental transcript writes and reads.
+type PartsStore interface {
+	Store
+	// AppendTurnStep commits one step at the next position of a running turn.
+	AppendTurnStep(ctx context.Context, turnUID string, step TurnStep) error
+	// ReadTurnParts reads a batch of committed parts strictly after afterPosition,
+	// in ascending position order. Pass -1 to start at the beginning. An empty
+	// batch means there are no more parts currently saved, not that the turn is done.
+	ReadTurnParts(ctx context.Context, turnUID string, afterPosition int64) ([]SavedPart, error)
 }
 
 // ToolCallStatus is the outcome of a tool call. Its zero value is unspecified.

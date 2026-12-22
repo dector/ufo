@@ -2,6 +2,7 @@ package ufake
 
 import (
 	"context"
+	"iter"
 	"log/slog"
 
 	"ufo"
@@ -54,13 +55,15 @@ func (s fakeSession) TrySubmit(ctx context.Context, _ string) ufo.SubmitResult {
 }
 
 type fakeSubmitResult struct {
-	turn ufo.Turn
+	turn ufo.LiveTurn
 	err  error
 }
 
 func (fakeSubmitResult) IsSessionBusy() bool { return false }
 
 func (r fakeSubmitResult) Turn() (ufo.Turn, error) { return r.turn, r.err }
+
+func (r fakeSubmitResult) LiveTurn() (ufo.LiveTurn, error) { return r.turn, r.err }
 
 type fakeTurn struct {
 	id     string
@@ -72,4 +75,19 @@ func (t fakeTurn) UID() string { return t.id }
 func (t fakeTurn) Wait(ctx context.Context) (string, error) {
 	t.logger.InfoContext(ctx, "fake harness: returning reply")
 	return "fake reply", nil
+}
+
+func (t fakeTurn) PartsIter(ctx context.Context) iter.Seq2[ufo.SavedPart, error] {
+	return func(yield func(ufo.SavedPart, error) bool) {
+		if err := ctx.Err(); err != nil {
+			yield(ufo.SavedPart{}, err)
+			return
+		}
+		reply, err := t.Wait(ctx)
+		if err != nil {
+			yield(ufo.SavedPart{}, err)
+			return
+		}
+		yield(ufo.SavedPart{Assistant: &ufo.AssistantStep{Text: reply}}, nil)
+	}
 }
