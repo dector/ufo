@@ -21,10 +21,10 @@ var echoTools = [...]struct {
 	chance int
 	run    func(string) string
 }{
-	{"Oracle", 25, func(input string) string {
+	{"Oracle", 75, func(input string) string {
 		return fmt.Sprintf("I foresee %d words.", len(strings.Fields(input)))
 	}},
-	{"Rune", 15, func(input string) string {
+	{"Rune", 70, func(input string) string {
 		letters := 0
 		for _, r := range input {
 			if unicode.IsLetter(r) {
@@ -33,7 +33,7 @@ var echoTools = [...]struct {
 		}
 		return fmt.Sprintf("The inscription holds %d letters.", letters)
 	}},
-	{"Omen", 3, func(input string) string {
+	{"Omen", 10, func(input string) string {
 		if utf8.RuneCountInString(input)%2 == 0 {
 			return "An even line foretells clear skies."
 		}
