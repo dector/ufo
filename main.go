@@ -5,6 +5,7 @@ import (
 
 	"ufo/pkg/harness"
 	"ufo/pkg/harness/sqlite"
+	"ufo/pkg/tools"
 )
 
 type (
@@ -89,6 +90,16 @@ var (
 // It returns the zero Model if the context has no model settings.
 func ModelFromContext(ctx context.Context) Model {
 	return harness.ModelFromContext(ctx)
+}
+
+// Tools collects one or more tool definitions for SessionOptions.Tools.
+func Tools(first tools.Tool, rest ...tools.Tool) []tools.Tool {
+	return append([]tools.Tool{first}, rest...)
+}
+
+// ToolsFromContext returns a copy of the effective tool IDs for a runner turn.
+func ToolsFromContext(ctx context.Context) []tools.ToolID {
+	return harness.ToolsFromContext(ctx)
 }
 
 // NewSystemPromptBuilder creates a builder for conversation system instructions.

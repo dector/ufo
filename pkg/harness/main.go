@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
+
+	"ufo/pkg/tools"
 )
 
 // ErrConversationBusy indicates that the conversation already has a turn in progress.
@@ -293,10 +295,11 @@ type ConversationLookupStore interface {
 	LookupConversation(ctx context.Context, conversationUID string) (ConversationInfo, error)
 }
 
-// ConversationInfo contains the default thread and explicit model override of a saved conversation.
+// ConversationInfo contains the default thread and explicit overrides of a saved conversation.
 type ConversationInfo struct {
 	ThreadUID string
 	Model     Model
+	ToolIDs   []tools.ToolID // nil inherits the session; an empty selection disables tools.
 }
 
 // ConversationIDs identifies a new conversation and its initial thread.

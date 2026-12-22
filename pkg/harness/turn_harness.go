@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"iter"
 	"sync"
+
+	"ufo/pkg/tools"
 )
 
 type turnHarness struct {
@@ -21,13 +23,17 @@ type turnHarness struct {
 func (h *turnHarness) IsReadOnly() bool { return false }
 
 func (h *turnHarness) Session(options SessionOptions) Session {
-	return turnSession{harness: h, model: options.Model, defaultPrompt: options.SystemPrompt}
+	return turnSession{
+		harness: h, model: options.Model, defaultPrompt: options.SystemPrompt,
+		toolIDs: selectedToolIDs(options.Tools),
+	}
 }
 
 type turnSession struct {
 	harness       *turnHarness
 	model         Model
 	defaultPrompt SystemPrompt
+	toolIDs       []tools.ToolID
 }
 
 func (s turnSession) ConversationBuilder() ConversationBuilder {
@@ -44,7 +50,7 @@ func (s turnSession) createConversation(ctx context.Context, options Conversatio
 	if err != nil {
 		return nil, fmt.Errorf("ufo: create conversation: %w", err)
 	}
-	return s.conversation(ids.ConversationUID, ids.ThreadUID, options.Model), nil
+	return s.conversation(ids.ConversationUID, ids.ThreadUID, options.Model, options.ToolIDs), nil
 }
 
 func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversation, error) {
@@ -62,14 +68,19 @@ func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversa
 			return nil, err
 		}
 	}
-	return s.conversation(uid, info.ThreadUID, info.Model), nil
+	return s.conversation(uid, info.ThreadUID, info.Model, info.ToolIDs), nil
 }
 
-func (s turnSession) conversation(uid, thread string, model Model) Conversation {
+func (s turnSession) conversation(uid, thread string, model Model, toolIDs []tools.ToolID) Conversation {
 	h := s.harness
+	if toolIDs == nil {
+		toolIDs = s.toolIDs
+	}
 	return conversation{id: uid, thread: turnThread{
-		threadReader: threadReader{thread, &h.lifecycle, h.store},
-		session:      s, conversationID: uid, model: s.model.withOverrides(model),
+		threadReader:   threadReader{thread, &h.lifecycle, h.store},
+		session:        s,
+		conversationID: uid,
+		settings:       turnSettings{model: s.model.withOverrides(model), toolIDs: toolIDs},
 	}}
 }
 
@@ -116,8 +127,13 @@ func (h *turnHarness) markAbandonedIfNeeded(ctx context.Context, uid string, kno
 type turnThread struct {
 	threadReader
 	session        turnSession
-	model          Model
 	conversationID string
+	settings       turnSettings
+}
+
+type turnSettings struct {
+	model   Model
+	toolIDs []tools.ToolID
 }
 
 func (s turnThread) SetSystemPrompt(ctx context.Context, prompt SystemPrompt) error {
@@ -176,15 +192,15 @@ func (s turnThread) TrySubmit(ctx context.Context, text string) SubmitResult {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}), lifecycle: &h.lifecycle, cancel: cancel}
 	accepted = true // The runner now owns this admission through finalization.
-	go h.run(ctx, s.conversationID, s.id, text, s.model, turn)
+	go h.run(ctx, s.conversationID, s.id, text, s.settings, turn)
 	return submission{turn: turn}
 }
 
-func (h *turnHarness) run(ctx context.Context, conversationID, threadID, input string, model Model, turn *runningTurn) {
+func (h *turnHarness) run(ctx context.Context, conversationID, threadID, input string, settings turnSettings, turn *runningTurn) {
 	defer h.end()
 	defer turn.cancel()
 	progress := progressReporter{events: &turn.events}
-	steps, runErr := h.runSteps(ctx, conversationID, threadID, input, model, turn, &progress)
+	steps, runErr := h.runSteps(ctx, conversationID, threadID, input, settings, turn, &progress)
 
 	// Serialize cancellation against the decision to begin finalization. Store
 	// writes from here on must finish even when the runner's context was canceled.
@@ -220,7 +236,7 @@ func (h *turnHarness) run(ctx context.Context, conversationID, threadID, input s
 	h.mu.Unlock()
 }
 
-func (h *turnHarness) runSteps(ctx context.Context, conversationID, threadID, input string, model Model, turn *runningTurn, progress *progressReporter) ([]TurnStep, error) {
+func (h *turnHarness) runSteps(ctx context.Context, conversationID, threadID, input string, settings turnSettings, turn *runningTurn, progress *progressReporter) ([]TurnStep, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -239,7 +255,8 @@ func (h *turnHarness) runSteps(ctx context.Context, conversationID, threadID, in
 		return nil, err
 	}
 	turn.events.publish(TurnStarted{})
-	runnerCtx := context.WithValue(ctx, modelContextKey{}, model)
+	runnerCtx := context.WithValue(ctx, modelContextKey{}, settings.model)
+	runnerCtx = context.WithValue(runnerCtx, toolsContextKey{}, settings.toolIDs)
 	runnerCtx = context.WithValue(runnerCtx, systemMessagesContextKey{}, messages)
 	if runner, ok := h.runner.(StreamingRunner); ok && turn.parts != nil {
 		var saveErr error

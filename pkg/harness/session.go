@@ -1,6 +1,11 @@
 package harness
 
-import "context"
+import (
+	"context"
+	"slices"
+
+	"ufo/pkg/tools"
+)
 
 // Model identifies a model and its requested reasoning effort. The runner
 // interprets these values and can use its own defaults for empty fields.
@@ -14,6 +19,8 @@ type Model struct {
 type SessionOptions struct {
 	// Model supplies defaults for conversations without an explicit value for a model field.
 	Model Model
+	// Tools selects the default tools for conversations without an explicit selection.
+	Tools []tools.Tool
 	// SystemPrompt is the default for new conversations, not reopened ones.
 	SystemPrompt SystemPrompt
 }
@@ -33,6 +40,10 @@ type Session interface {
 type ConversationBuilder interface {
 	// WithModel sets the conversation model override. Empty fields inherit from the session.
 	WithModel(model Model) ConversationBuilder
+	// WithTools replaces the session's tool selection for this conversation.
+	WithTools(first tools.Tool, rest ...tools.Tool) ConversationBuilder
+	// WithNoTools disables all tools for this conversation, overriding the session.
+	WithNoTools() ConversationBuilder
 	// WithSystemPrompt replaces the session default, even with an empty prompt.
 	WithSystemPrompt(prompt SystemPrompt) ConversationBuilder
 	// Build saves a new empty conversation. A read-only session returns ErrReadOnly.
@@ -41,7 +52,8 @@ type ConversationBuilder interface {
 
 // ConversationOptions are the settings saved when a conversation is created.
 type ConversationOptions struct {
-	Model        Model // Explicit override, without session defaults.
+	Model        Model          // Explicit override, without session defaults.
+	ToolIDs      []tools.ToolID // nil inherits the session; an empty selection disables tools.
 	SystemPrompt SystemPrompt
 }
 
@@ -53,6 +65,32 @@ type conversationBuilder struct {
 func (b conversationBuilder) WithModel(model Model) ConversationBuilder {
 	b.options.Model = model
 	return b
+}
+
+func (b conversationBuilder) WithTools(first tools.Tool, rest ...tools.Tool) ConversationBuilder {
+	ids := make([]tools.ToolID, 1, 1+len(rest))
+	ids[0] = first.ID
+	for _, tool := range rest {
+		ids = append(ids, tool.ID)
+	}
+	b.options.ToolIDs = ids
+	return b
+}
+
+func (b conversationBuilder) WithNoTools() ConversationBuilder {
+	b.options.ToolIDs = []tools.ToolID{}
+	return b
+}
+
+func selectedToolIDs(selection []tools.Tool) []tools.ToolID {
+	if len(selection) == 0 {
+		return nil
+	}
+	ids := make([]tools.ToolID, len(selection))
+	for i, tool := range selection {
+		ids[i] = tool.ID
+	}
+	return ids
 }
 
 func (b conversationBuilder) WithSystemPrompt(prompt SystemPrompt) ConversationBuilder {
@@ -78,6 +116,13 @@ func (m Model) withOverrides(overrides Model) Model {
 }
 
 type modelContextKey struct{}
+type toolsContextKey struct{}
+
+// ToolsFromContext returns a copy of the effective tool IDs for a runner turn.
+func ToolsFromContext(ctx context.Context) []tools.ToolID {
+	ids, _ := ctx.Value(toolsContextKey{}).([]tools.ToolID)
+	return slices.Clone(ids)
+}
 
 // ModelFromContext returns the resolved conversation model from a runner context.
 // It returns the zero Model if the context has no model settings.

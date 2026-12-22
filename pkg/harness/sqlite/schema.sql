@@ -3,7 +3,8 @@ CREATE TABLE IF NOT EXISTS conversations (
         CHECK (length(uid) = 16 AND uid NOT GLOB '*[^23456789abcdefghjkmnpqrstuvwxyz]*'),
     model_provider TEXT NOT NULL,
     model_id       TEXT NOT NULL,
-    model_effort   TEXT NOT NULL
+    model_effort   TEXT NOT NULL,
+    tool_ids       TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS threads (

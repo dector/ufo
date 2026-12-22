@@ -9,6 +9,7 @@ import (
 
 	"ufo"
 	"ufo/internal/uid"
+	"ufo/pkg/tools"
 )
 
 // NewHarness returns a logging harness that completes turns immediately without storing them.
@@ -45,6 +46,12 @@ func (s fakeSession) ConversationBuilder() ufo.ConversationBuilder {
 type fakeConversationBuilder struct{ harness *fakeHarness }
 
 func (b fakeConversationBuilder) WithModel(ufo.Model) ufo.ConversationBuilder { return b }
+
+func (b fakeConversationBuilder) WithTools(tools.Tool, ...tools.Tool) ufo.ConversationBuilder {
+	return b
+}
+
+func (b fakeConversationBuilder) WithNoTools() ufo.ConversationBuilder { return b }
 
 func (b fakeConversationBuilder) WithSystemPrompt(ufo.SystemPrompt) ufo.ConversationBuilder {
 	return b

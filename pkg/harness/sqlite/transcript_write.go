@@ -20,17 +20,29 @@ type entryPayload struct {
 
 func (s *sqliteStore) LookupConversation(ctx context.Context, uid string) (harness.ConversationInfo, error) {
 	var info harness.ConversationInfo
+	var toolIDs string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT t.uid, c.model_provider, c.model_id, c.model_effort
+		SELECT t.uid, c.model_provider, c.model_id, c.model_effort, c.tool_ids
 		FROM conversations c JOIN threads t ON t.conversation_uid = c.uid AND t.is_default = 1
-		WHERE c.uid = ?`, uid).Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort)
+		WHERE c.uid = ?`, uid).Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort, &toolIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return harness.ConversationInfo{}, harness.ErrConversationNotFound
 	}
-	return info, err
+	if err != nil {
+		return harness.ConversationInfo{}, err
+	}
+	if err := json.Unmarshal([]byte(toolIDs), &info.ToolIDs); err != nil {
+		return harness.ConversationInfo{}, fmt.Errorf("decode conversation tool IDs: %w", err)
+	}
+	return info, nil
 }
 
 func (s *sqliteStore) CreateConversation(ctx context.Context, options harness.ConversationOptions) (harness.ConversationIDs, error) {
+	// JSON preserves the difference between inheriting (null) and disabling ([]).
+	toolIDs, err := json.Marshal(options.ToolIDs)
+	if err != nil {
+		return harness.ConversationIDs{}, fmt.Errorf("encode conversation tool IDs: %w", err)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return harness.ConversationIDs{}, err
@@ -39,8 +51,9 @@ func (s *sqliteStore) CreateConversation(ctx context.Context, options harness.Co
 	conversationID, err := insertUID(func(id string) error {
 		var saved string
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO conversations(uid, model_provider, model_id, model_effort) VALUES (?, ?, ?, ?)
-			ON CONFLICT(uid) DO NOTHING RETURNING uid`, id, options.Model.Provider, options.Model.ID, options.Model.Effort).Scan(&saved)
+			INSERT INTO conversations(uid, model_provider, model_id, model_effort, tool_ids) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(uid) DO NOTHING RETURNING uid`,
+			id, options.Model.Provider, options.Model.ID, options.Model.Effort, string(toolIDs)).Scan(&saved)
 	})
 	if err != nil {
 		return harness.ConversationIDs{}, err
