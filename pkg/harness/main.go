@@ -63,6 +63,51 @@ type LiveTurn interface {
 	PartsIter(ctx context.Context) iter.Seq2[SavedPart, error]
 }
 
+// EventTurn is an optional LiveTurn capability for observing turn lifecycle events.
+// A harness turn returned by LiveTurn supports this interface.
+type EventTurn interface {
+	LiveTurn
+	// EventsIter subscribes when iteration starts. Canceling or breaking the
+	// iteration does not cancel the turn. Use Wait for an outcome that may have
+	// been published before subscribing.
+	EventsIter(ctx context.Context, opts EventOptions) iter.Seq2[TurnEvent, error]
+}
+
+// EventOptions controls how a consumer attaches to a turn's live events.
+type EventOptions struct {
+	// ReplayUnfinished first yields starts for assistant work and tool calls
+	// still in progress at subscription time, in their original start order.
+	// It does not replay turn events, completed parts, or events across restarts.
+	ReplayUnfinished bool
+}
+
+// ErrTurnEventsLagged indicates that a consumer fell behind the live event stream.
+var ErrTurnEventsLagged = errors.New("ufo: turn event consumer fell behind")
+
+// TurnEvent is a live lifecycle notification. TurnFailed carries an execution
+// error; iterator errors instead describe problems reading the stream.
+type TurnEvent interface {
+	turnEvent()
+}
+
+type (
+	TurnStarted       struct{}
+	AssistantStarted  struct{}
+	AssistantFinished struct{ Step AssistantStep }
+	ToolStarted       struct{ Call ToolCall }
+	ToolFinished      struct{ Tool FinishedTool }
+	TurnCompleted     struct{}
+	TurnFailed        struct{ Err error }
+)
+
+func (TurnStarted) turnEvent()       {}
+func (AssistantStarted) turnEvent()  {}
+func (AssistantFinished) turnEvent() {}
+func (ToolStarted) turnEvent()       {}
+func (ToolFinished) turnEvent()      {}
+func (TurnCompleted) turnEvent()     {}
+func (TurnFailed) turnEvent()        {}
+
 // SavedPart is an assistant message or a finished tool call. Exactly one is set.
 type SavedPart struct {
 	Position  int64          // Zero-based transcript step position; positions need not be consecutive.
@@ -104,6 +149,26 @@ type StreamingRunner interface {
 	// assistant reply instead of saving it; the harness commits it with completion.
 	// Do not call save concurrently or after RunStreaming returns.
 	RunStreaming(ctx context.Context, sessionID, input string, history []HistoryTurn, save func(TurnStep) error) (AssistantStep, error)
+}
+
+// EventRunner is an optional StreamingRunner that reports when work begins.
+// A harness with a PartsStore prefers RunWithEvents over RunStreaming.
+type EventRunner interface {
+	StreamingRunner
+	// RunWithEvents follows the same save contract as RunStreaming. Call save
+	// and the reporter serially, and do not call either after returning.
+	RunWithEvents(ctx context.Context, sessionID, input string, history []HistoryTurn,
+		save func(TurnStep) error, progress ProgressReporter) (AssistantStep, error)
+}
+
+// ProgressReporter reports starts; the harness reports finishes after saving.
+type ProgressReporter interface {
+	// AssistantStarted starts one assistant operation. Save its step (or return
+	// it as the final reply) before starting another assistant operation.
+	AssistantStarted()
+	// ToolStarted starts a tool invocation. Report it once, after saving its
+	// declaration and before executing it. Use the same ID in the result.
+	ToolStarted(call ToolCall)
 }
 
 // RunResult contains the steps of a turn in order. The last step must be an AssistantStep.

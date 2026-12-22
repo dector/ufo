@@ -73,6 +73,11 @@ func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *ru
 	// Publish the result while holding the same lock used to reserve the session.
 	h.mu.Lock()
 	delete(h.busy, sessionID)
+	if turn.err != nil {
+		turn.events.publish(TurnFailed{Err: turn.err})
+	} else {
+		turn.events.publish(TurnCompleted{})
+	}
 	close(turn.done)
 	h.mu.Unlock()
 }
@@ -85,19 +90,29 @@ func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string, t
 	if err := h.store.StartTurn(ctx, turn.id); err != nil {
 		return "", fmt.Errorf("ufo: start turn: %w", err)
 	}
+	turn.events.publish(TurnStarted{})
+	progress := progressReporter{events: &turn.events}
 	var steps []TurnStep
 	if runner, ok := h.runner.(StreamingRunner); ok && turn.parts != nil {
 		var saveErr error
-		final, err := runner.RunStreaming(ctx, sessionID, input, history, func(step TurnStep) error {
+		save := func(step TurnStep) error {
 			if saveErr == nil {
 				if err := turn.parts.AppendTurnStep(ctx, turn.id, step); err != nil {
 					saveErr = fmt.Errorf("ufo: save turn step: %w", err)
 				} else {
 					turn.notifyPart()
+					progress.stepSaved(step)
 				}
 			}
 			return saveErr
-		})
+		}
+		var final AssistantStep
+		var err error
+		if eventRunner, ok := runner.(EventRunner); ok {
+			final, err = eventRunner.RunWithEvents(ctx, sessionID, input, history, save, &progress)
+		} else {
+			final, err = runner.RunStreaming(ctx, sessionID, input, history, save)
+		}
 		if saveErr != nil && !errors.Is(err, saveErr) {
 			err = errors.Join(err, saveErr)
 		}
@@ -121,6 +136,9 @@ func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string, t
 	}
 	if err := h.store.CompleteTurn(ctx, turn.id, steps); err != nil {
 		return "", fmt.Errorf("ufo: complete turn: %w", err)
+	}
+	for _, step := range steps {
+		progress.stepSaved(step)
 	}
 	return reply, nil
 }
@@ -151,11 +169,12 @@ func (s submission) Turn() (Turn, error) { return s.turn, s.err }
 func (s submission) LiveTurn() (LiveTurn, error) { return s.turn, s.err }
 
 type runningTurn struct {
-	id    string
-	done  chan struct{}
-	reply string
-	err   error
-	parts PartsStore
+	id     string
+	done   chan struct{}
+	reply  string
+	err    error
+	parts  PartsStore
+	events turnEvents
 
 	mu      sync.Mutex
 	changed chan struct{}

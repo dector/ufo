@@ -140,7 +140,7 @@
       <li>Different sessions can run at the same time. Custom runners and stores must support concurrent calls. <code>Store.AppendTurn</code> remains available for saving an already completed turn directly.</li>
     </ul>
     <h3>Read finished parts as they are saved</h3>
-    <p><code>LiveTurn.PartsIter(ctx)</code> reads from the beginning of the same stored transcript, then waits for more parts. It yields assistant text and tool calls paired with their results, not tool declarations on their own or partial tokens. The iterator ends after draining the saved parts; it reports a turn failure or read error through the loop. Breaking or canceling the iterator does not cancel the turn. On SQLite, ordinary runners still work, but their parts appear only after completion. A custom store without <code>PartsStore</code> can still serve <code>Wait</code>, but does not support iteration.</p>
+    <p><code>LiveTurn.PartsIter(ctx)</code> reads from the beginning of the same stored transcript, then waits for more parts. It yields assistant text and tool calls paired with their results, not tool declarations on their own or partial tokens. The iterator ends after draining the saved parts; it reports a turn failure or read error through the loop. Breaking or canceling the iterator does not cancel the turn. On SQLite, ordinary runners still work, but their parts appear only after completion. A custom store without <code>PartsStore</code> can still serve <code>Wait</code>, but does not support saved-part iteration.</p>
     <pre><code>turn, err := session.TrySubmit(ctx, text).LiveTurn()
 <span class="go-keyword">if</span> err != nil {
     <span class="go-keyword">return</span> err
@@ -156,6 +156,25 @@
     }
 }</code></pre>
     <p>Run <code>go run ./cmd/demo</code> for a client that reads saved parts this way. The iterator is tied to the live turn handle; there is no reconnect or turn recovery API.</p>
+    <h3>Follow live turn events</h3>
+    <p>Use <code>EventTurn.EventsIter</code> for progress before a part is saved. The stream can report turn start, completion or failure, assistant start and finish, and tool start and finish. A runner that implements <code>EventRunner</code> reports starts through <code>ProgressReporter</code> when using a <code>PartsStore</code>. Declaring a tool does not start it. The harness emits assistant and tool finish events only after saving their output. Existing runners still work without reporting assistant or tool starts.</p>
+    <p>By default, the iterator sees only events emitted after iteration begins. With <code>ReplayUnfinished</code>, it first yields starts for operations still in progress at subscription time, then switches to live events without a gap. For example, if tool A has finished and tool B is still running, replay yields B’s start but nothing for A. Use <code>PartsIter</code> for A’s saved result or <code>Wait</code> for a turn that has already ended.</p>
+    <pre><code><span class="go-keyword">if</span> live, ok := turn.(ufo.EventTurn); ok {
+    <span class="go-keyword">for</span> event, err := range live.EventsIter(ctx, ufo.EventOptions{ReplayUnfinished: true}) {
+        <span class="go-keyword">if</span> err != nil {
+            <span class="go-keyword">return</span> err
+        }
+        <span class="go-keyword">switch</span> event := event.(<span class="go-keyword">type</span>) {
+        <span class="go-keyword">case</span> ufo.ToolStarted:
+            fmt.Println(event.Call.Name, <span class="go-string">"started"</span>)
+        <span class="go-keyword">case</span> ufo.ToolFinished:
+            fmt.Println(event.Tool.Call.Name, event.Tool.Result.Summary)
+        <span class="go-keyword">case</span> ufo.TurnFailed:
+            <span class="go-keyword">return</span> event.Err
+        }
+    }
+}</code></pre>
+    <p>Events are not stored in SQLite and do not replay across restarts. A slow reader gets <code>ErrTurnEventsLagged</code> rather than blocking the runner. Breaking or canceling the iterator stops only that subscription. The event stream does not include partial assistant text.</p>
   </section>
 
   <section id="storage">
