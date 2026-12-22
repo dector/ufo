@@ -10,6 +10,9 @@ import (
 // ErrSessionBusy indicates that the session already has a turn in progress.
 var ErrSessionBusy = errors.New("ufo: session busy")
 
+// ErrTurnCanceled is the outcome of an explicit turn cancellation.
+var ErrTurnCanceled = errors.New("ufo: turn canceled")
+
 // ErrLivePartsUnavailable is returned by PartsIter when the store cannot read saved parts.
 var ErrLivePartsUnavailable = errors.New("ufo: store does not support live parts")
 
@@ -67,6 +70,15 @@ type Turn interface {
 	// Wait returns the saved reply or the turn's error.
 	// Canceling the context stops waiting without canceling the turn.
 	Wait(ctx context.Context) (string, error)
+}
+
+// CancelableTurn is an optional capability on turns returned by the writable harness.
+type CancelableTurn interface {
+	Turn
+	// Cancel signals the runner without waiting for it to exit. If finalization
+	// has already begun, Cancel does nothing. Repeated calls are safe.
+	// The session remains busy until finalization finishes. Use Wait for the outcome.
+	Cancel()
 }
 
 // LiveTurn adds iteration over the saved parts of an accepted turn.
@@ -179,6 +191,7 @@ func NewBuilder() HarnessBuilder {
 
 // Runner produces replies. Calls for different sessions may run concurrently.
 // The context retains submission values, but not its cancellation or deadline.
+// Explicit turn cancellation cancels this context.
 type Runner interface {
 	// Run receives the current input separately from the session's prior saved turns.
 	Run(ctx context.Context, sessionID, input string, history []HistoryTurn) (RunResult, error)

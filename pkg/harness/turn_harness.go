@@ -82,17 +82,37 @@ func (s turnSession) TrySubmit(ctx context.Context, text string) SubmitResult {
 	}
 
 	parts, _ := h.store.(PartsStore)
-	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}), lifecycle: &h.lifecycle}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}), lifecycle: &h.lifecycle, cancel: cancel}
 	accepted = true // The runner now owns this admission through finalization.
-	go h.run(context.WithoutCancel(ctx), s.id, text, turn)
+	go h.run(ctx, s.id, text, turn)
 	return submission{turn: turn}
 }
 
 func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *runningTurn) {
 	defer h.end()
-	turn.reply, turn.err = h.runAndSave(ctx, sessionID, input, turn)
+	defer turn.cancel()
+	progress := progressReporter{events: &turn.events}
+	steps, runErr := h.runSteps(ctx, sessionID, input, turn, &progress)
+
+	// Serialize cancellation against the decision to begin finalization. Store
+	// writes from here on must finish even when the runner's context was canceled.
+	turn.mu.Lock()
+	turn.finalizing = true
+	canceled := ctx.Err() != nil
+	turn.mu.Unlock()
+
+	storeCtx := context.WithoutCancel(ctx)
+	switch {
+	case canceled:
+		turn.err = ErrTurnCanceled
+	case runErr != nil:
+		turn.err = runErr
+	default:
+		turn.reply, turn.err = h.completeTurn(storeCtx, turn.id, steps, &progress)
+	}
 	if turn.err != nil {
-		if err := h.store.FailTurn(ctx, turn.id, turn.err.Error()); err != nil {
+		if err := h.store.FailTurn(storeCtx, turn.id, turn.err.Error()); err != nil {
 			turn.err = errors.Join(turn.err, fmt.Errorf("ufo: record turn failure: %w", err))
 		}
 	}
@@ -109,20 +129,27 @@ func (h *turnHarness) run(ctx context.Context, sessionID, input string, turn *ru
 	h.mu.Unlock()
 }
 
-func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string, turn *runningTurn) (string, error) {
+func (h *turnHarness) runSteps(ctx context.Context, sessionID, input string, turn *runningTurn, progress *progressReporter) ([]TurnStep, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	history, err := h.store.History(ctx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("ufo: read history: %w", err)
+		return nil, fmt.Errorf("ufo: read history: %w", err)
 	}
 	if err := h.store.StartTurn(ctx, turn.id); err != nil {
-		return "", fmt.Errorf("ufo: start turn: %w", err)
+		return nil, fmt.Errorf("ufo: start turn: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	turn.events.publish(TurnStarted{})
-	progress := progressReporter{events: &turn.events}
-	var steps []TurnStep
 	if runner, ok := h.runner.(StreamingRunner); ok && turn.parts != nil {
 		var saveErr error
 		save := func(step TurnStep) error {
+			if saveErr == nil {
+				saveErr = ctx.Err()
+			}
 			if saveErr == nil {
 				if err := turn.parts.AppendTurnStep(ctx, turn.id, step); err != nil {
 					saveErr = fmt.Errorf("ufo: save turn step: %w", err)
@@ -136,7 +163,7 @@ func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string, t
 		var final AssistantStep
 		var err error
 		if eventRunner, ok := runner.(EventRunner); ok {
-			final, err = eventRunner.RunWithEvents(ctx, sessionID, input, history, save, &progress)
+			final, err = eventRunner.RunWithEvents(ctx, sessionID, input, history, save, progress)
 		} else {
 			final, err = runner.RunStreaming(ctx, sessionID, input, history, save)
 		}
@@ -144,24 +171,23 @@ func (h *turnHarness) runAndSave(ctx context.Context, sessionID, input string, t
 			err = errors.Join(err, saveErr)
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if len(final.ToolCalls) != 0 {
-			return "", errors.New("ufo: streaming runner final reply must not declare tool calls")
+			return nil, errors.New("ufo: streaming runner final reply must not declare tool calls")
 		}
-		steps = []TurnStep{final}
-	} else {
-		result, err := h.runner.Run(ctx, sessionID, input, history)
-		if err != nil {
-			return "", err
-		}
-		steps = result.Steps
+		return []TurnStep{final}, nil
 	}
+	result, err := h.runner.Run(ctx, sessionID, input, history)
+	return result.Steps, err
+}
+
+func (h *turnHarness) completeTurn(ctx context.Context, turnID string, steps []TurnStep, progress *progressReporter) (string, error) {
 	reply, ok := finalAssistantText(steps)
 	if !ok {
 		return "", errors.New("ufo: runner result must end with an assistant step")
 	}
-	if err := h.store.CompleteTurn(ctx, turn.id, steps); err != nil {
+	if err := h.store.CompleteTurn(ctx, turnID, steps); err != nil {
 		return "", fmt.Errorf("ufo: complete turn: %w", err)
 	}
 	for _, step := range steps {
@@ -204,8 +230,19 @@ type runningTurn struct {
 	parts     PartsStore
 	events    turnEvents
 
-	mu      sync.Mutex
-	changed chan struct{}
+	cancel context.CancelFunc
+
+	mu         sync.Mutex
+	finalizing bool
+	changed    chan struct{}
+}
+
+func (t *runningTurn) Cancel() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.finalizing {
+		t.cancel()
+	}
 }
 
 func (t *runningTurn) notifyPart() {

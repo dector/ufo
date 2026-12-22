@@ -12,6 +12,7 @@ type (
 	Session               = harness.Session
 	SubmitResult          = harness.SubmitResult
 	Turn                  = harness.Turn
+	CancelableTurn        = harness.CancelableTurn
 	LiveTurn              = harness.LiveTurn
 	EventTurn             = harness.EventTurn
 	EventOptions          = harness.EventOptions
@@ -55,6 +56,7 @@ const (
 
 var (
 	ErrSessionBusy          = harness.ErrSessionBusy
+	ErrTurnCanceled         = harness.ErrTurnCanceled
 	ErrReadOnly             = harness.ErrReadOnly
 	ErrHarnessClosed        = harness.ErrHarnessClosed
 	ErrLivePartsUnavailable = harness.ErrLivePartsUnavailable

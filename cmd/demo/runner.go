@@ -57,7 +57,10 @@ func (r echoRunner) RunStreaming(ctx context.Context, sessionID, input string, h
 	return r.RunWithEvents(ctx, sessionID, input, history, save, nil)
 }
 
-func (echoRunner) RunWithEvents(_ context.Context, _, input string, _ []ufo.HistoryTurn, save func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
+func (echoRunner) RunWithEvents(ctx context.Context, _, input string, _ []ufo.HistoryTurn, save func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
+	if err := ctx.Err(); err != nil {
+		return ufo.AssistantStep{}, err
+	}
 	if progress != nil {
 		progress.AssistantStarted()
 	}
@@ -79,6 +82,9 @@ func (echoRunner) RunWithEvents(_ context.Context, _, input string, _ []ufo.Hist
 		}
 	}
 	for j, i := range selected {
+		if err := ctx.Err(); err != nil {
+			return ufo.AssistantStep{}, err
+		}
 		tool := echoTools[i]
 		if progress != nil {
 			progress.ToolStarted(calls[j])

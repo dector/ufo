@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
 
@@ -58,7 +60,7 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 	var session ufo.Session
 	var pending ufo.LiveTurn
 
-	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, or Ctrl+D to exit.\n", title)
+	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, Ctrl+C to cancel an active turn, or Ctrl+D to exit.\n", title)
 	for {
 		switch state {
 		case noThread:
@@ -67,7 +69,9 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 			fmt.Fprintf(out, "[%s] > ", threadID)
 		case turnRunning:
 			err := showTurn(ctx, out, pending, replyLabel, real)
-			if err != nil {
+			if err == ufo.ErrTurnCanceled {
+				fmt.Fprintln(out, "Turn canceled.")
+			} else if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
 			pending = nil
@@ -119,6 +123,21 @@ func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner 
 }
 
 func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn, replyLabel string, real bool) error {
+	if cancelable, ok := turn.(ufo.CancelableTurn); ok {
+		interrupts := make(chan os.Signal, 1)
+		finished := make(chan struct{})
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+		defer close(finished)
+		go func() {
+			select {
+			case <-interrupts:
+				cancelable.Cancel()
+			case <-finished:
+			}
+		}()
+	}
+
 	var events sync.WaitGroup
 	if live, ok := turn.(ufo.EventTurn); ok {
 		dim := canDim(out)
@@ -194,6 +213,9 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 		case ufo.TurnCompleted:
 			text = "Turn completed"
 		case ufo.TurnFailed:
+			if errors.Is(event.Err, ufo.ErrTurnCanceled) {
+				continue // showParts reports the cancellation after draining saved parts.
+			}
 			text = "Turn failed"
 		default:
 			continue
