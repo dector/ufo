@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"ufo"
 )
@@ -100,6 +101,19 @@ func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
 }
 
 func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
+	var events sync.WaitGroup
+	if live, ok := turn.(ufo.EventTurn); ok {
+		dim := canDim(out)
+		shared := &turnOutput{out: out}
+		out = shared
+		events.Go(func() { showEvents(ctx, shared, live, dim) })
+	}
+	err := showParts(ctx, out, turn)
+	events.Wait() // Keep this turn's debug lines above the next prompt.
+	return err
+}
+
+func showParts(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
 	for part, err := range turn.PartsIter(ctx) {
 		if err != nil {
 			return err
@@ -111,4 +125,63 @@ func showTurn(ctx context.Context, out io.Writer, turn ufo.LiveTurn) error {
 		}
 	}
 	return nil
+}
+
+func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool) {
+	line := "  [event] %s\n"
+	if dim {
+		line = "\x1b[2m  [event] %s\x1b[0m\n"
+	}
+	for event, err := range turn.EventsIter(ctx, ufo.EventOptions{ReplayUnfinished: true}) {
+		if err != nil {
+			if ctx.Err() == nil {
+				fmt.Fprintf(out, line, err.Error())
+			}
+			return
+		}
+		var text string
+		switch event := event.(type) {
+		case ufo.TurnStarted:
+			text = "Turn started"
+		case ufo.AssistantStarted:
+			text = "Assistant started"
+		case ufo.AssistantFinished:
+			text = "Assistant finished"
+		case ufo.ToolStarted:
+			text = fmt.Sprintf("Tool %s started", event.Call.Name)
+		case ufo.ToolFinished:
+			text = fmt.Sprintf("Tool %s finished (%s)", event.Tool.Call.Name, event.Tool.Result.Status)
+		case ufo.TurnCompleted:
+			text = "Turn completed"
+		case ufo.TurnFailed:
+			text = "Turn failed"
+		default:
+			continue
+		}
+		fmt.Fprintf(out, line, text)
+	}
+}
+
+func canDim(out io.Writer) bool {
+	if _, disabled := os.LookupEnv("NO_COLOR"); disabled || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	f, ok := out.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// turnOutput serializes the live debug and saved transcript lines.
+type turnOutput struct {
+	mu  sync.Mutex
+	out io.Writer
+}
+
+func (o *turnOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.out.Write(p)
 }

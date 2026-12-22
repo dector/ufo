@@ -53,7 +53,14 @@ func (r echoRunner) Run(ctx context.Context, sessionID, input string, history []
 	return ufo.RunResult{Steps: append(steps, final)}, nil
 }
 
-func (echoRunner) RunStreaming(_ context.Context, _, input string, _ []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
+func (r echoRunner) RunStreaming(ctx context.Context, sessionID, input string, history []ufo.HistoryTurn, save func(ufo.TurnStep) error) (ufo.AssistantStep, error) {
+	return r.RunWithEvents(ctx, sessionID, input, history, save, nil)
+}
+
+func (echoRunner) RunWithEvents(_ context.Context, _, input string, _ []ufo.HistoryTurn, save func(ufo.TurnStep) error, progress ufo.ProgressReporter) (ufo.AssistantStep, error) {
+	if progress != nil {
+		progress.AssistantStarted()
+	}
 	hash := fnv.New64a()
 	_, _ = hash.Write([]byte(input))
 	rng := rand.New(rand.NewPCG(replaySeed, hash.Sum64()))
@@ -71,8 +78,11 @@ func (echoRunner) RunStreaming(_ context.Context, _, input string, _ []ufo.Histo
 			return ufo.AssistantStep{}, err
 		}
 	}
-	for _, i := range selected {
+	for j, i := range selected {
 		tool := echoTools[i]
+		if progress != nil {
+			progress.ToolStarted(calls[j])
+		}
 		if err := save(ufo.ToolResultStep{
 			CallID:  tool.name,
 			Status:  ufo.ToolCallSucceeded,
@@ -80,6 +90,9 @@ func (echoRunner) RunStreaming(_ context.Context, _, input string, _ []ufo.Histo
 		}); err != nil {
 			return ufo.AssistantStep{}, err
 		}
+	}
+	if len(calls) > 0 && progress != nil {
+		progress.AssistantStarted()
 	}
 	return ufo.AssistantStep{Text: shuffleWords(input, rng)}, nil
 }
