@@ -34,8 +34,9 @@ var llmHTTPClient = &http.Client{
 }
 
 type LlmRunner struct {
-	endpoint string
-	apiKey   string
+	endpoint       string
+	apiKey         string
+	toolSerializer toolSerializer
 }
 
 type responseInputMessage struct {
@@ -320,7 +321,7 @@ func loadLlmRunner(path string) (LlmRunner, ufo.Model, error) {
 	}
 	defer file.Close()
 
-	var runner LlmRunner
+	runner := LlmRunner{toolSerializer: toolSerializerOpenAIResponses}
 	var model ufo.Model
 	var baseURL string
 	fields := map[string]*string{
