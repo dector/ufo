@@ -51,6 +51,7 @@
     <nav aria-label="On this page">
       <a href="#packages">Packages</a> ·
       <a href="#sessions">Sessions</a> ·
+      <a href="#tools">Tools</a> ·
       <a href="#lifecycle">Turn lifecycle</a> ·
       <a href="#storage">Storage</a> ·
       <a href="#limits">Current limits</a> ·
@@ -90,19 +91,18 @@
         <text class="label" x="351" y="281">ufo/pkg/harness/sqlite</text>
         <text x="351" y="303">SQLite implementation</text>
       </svg>
-      <figcaption>Import <code>ufo</code> for the public API. A writable harness needs a store option and a runner. A read-only harness needs a store option but no runner. The fakes are available only inside the repository.</figcaption>
+      <figcaption>Import <code>ufo</code> for the public API. A writable harness needs a store option and a runner. A read-only harness needs a store option but no runner. Built-in tool definitions and handlers live in <code>ufo/pkg/tools</code>. The fakes are available only inside the repository.</figcaption>
     </figure>
   </section>
 
   <section id="sessions">
     <h2>Harness → Session → Conversation → Thread</h2>
-    <p>The harness owns the runner, store, and turn lifecycle. Get a session with <code>h.Session(ufo.SessionOptions{})</code> to use the harness defaults. Use <code>session.ConversationBuilder().Build(ctx)</code> to create a conversation and <code>session.FindConversation(ctx, uid)</code> to reopen one. A conversation owns the transcript tree. <code>conversation.DefaultThread()</code> returns the initial thread, which has its own UID and head. Submit turns and read history on the thread. Creating or switching additional threads is not exposed yet.</p>
-    <p>Set model defaults with <code>WithModelDefaults(ufo.Model{...})</code>. A session can override <code>Provider</code>, <code>ID</code>, and <code>Effort</code> independently. Empty fields inherit from the harness; if still empty, the runner decides what to use. For example, override only reasoning effort:</p>
-    <pre><code>session := h.Session(ufo.SessionOptions{
-    Model: ufo.Model{Effort: <span class="go-string">"high"</span>},
-})</code></pre>
-    <p>In any runner method, <code>ufo.ModelFromContext(ctx)</code> returns the resolved settings for that turn. The runner interprets them; the harness does not choose a backend or persist model settings.</p>
-    <p>To change model settings, create another session and reopen the same conversation UID. The reopened default thread has the same saved history, but new turns use the reopening session's model settings. The harness allows only one active turn per conversation across all its sessions; it does not assign a writer session.</p>
+    <p>The harness owns the runner, store, and turn lifecycle. Get a session with <code>h.Session(ufo.SessionOptions{})</code> or pass explicit settings in <code>SessionOptions</code>. Use <code>session.ConversationBuilder().Build(ctx)</code> to create a conversation and <code>session.FindConversation(ctx, uid)</code> to reopen one. A conversation owns the transcript tree. <code>conversation.DefaultThread()</code> returns the initial thread, which has its own UID and head. Submit turns and read history on the thread. Creating or switching additional threads is not exposed yet.</p>
+    <p>Set model defaults with <code>SessionOptions.Model</code>. A conversation can override <code>Provider</code>, <code>ID</code>, and <code>Effort</code> independently with <code>ConversationBuilder.WithModel</code>. Unset fields inherit from the current session; the runner interprets any values that are still empty. For example, override only reasoning effort for a conversation:</p>
+    <pre><code>conversation, err := session.ConversationBuilder().
+    WithModel(ufo.Model{Effort: <span class="go-string">"high"</span>}).Build(ctx)</code></pre>
+    <p>In any runner method, <code>ufo.ModelFromContext(ctx)</code> returns the resolved settings for that turn. The runner chooses how to use them; the harness does not choose a backend. The store saves only explicit conversation overrides, not session defaults.</p>
+    <p>To change inherited model settings, create another session and reopen the same conversation UID. Explicit conversation overrides and saved history stay unchanged. The harness allows only one active turn per conversation across all its sessions; it does not assign a writer session.</p>
     <h3>System prompts</h3>
     <p>Set <code>SessionOptions.SystemPrompt</code> as a default for new conversations, or replace it when building a conversation:</p>
     <pre><code>prompt := ufo.NewSystemPromptBuilder().
@@ -112,6 +112,19 @@ conversation, err := session.ConversationBuilder().WithSystemPrompt(prompt).Buil
 <span class="go-comment">// After checking err:</span>
 thread := conversation.DefaultThread()</code></pre>
     <p>Skip <code>WithSystemPrompt</code> to inherit the session default. The builder records the resolved prompt as the root system message, even if it is empty. <code>thread.SetSystemPrompt(ctx, prompt)</code> appends a full replacement for future turns; pass <code>ufo.SystemPrompt{}</code> to clear it. Edits are rejected while a turn is active. Reopening does not reapply session defaults. Read all saved edits with <code>thread.SystemMessages(ctx)</code>. Runners can read the effective prompt with <code>ufo.SystemPromptFromContext(ctx)</code> or the ordered edits with <code>ufo.SystemMessagesFromContext(ctx)</code>. The library has no built-in prompt.</p>
+  </section>
+
+  <section id="tools">
+    <h2>Tool selection and execution</h2>
+    <p>Register tool implementations with the runner. Select which ones a session or conversation may use through the harness API. A definition from <code>ufo/pkg/tools</code> has an internal ID, model-facing name, description, typed input schema, and handler. The host implementation uses the ID <code>ufo:read+host</code> and the model-facing name <code>Read</code>.</p>
+    <pre><code>read := tools.Read() <span class="go-comment">// import "ufo/pkg/tools"</span>
+session := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read)})
+builder := session.ConversationBuilder()
+<span class="go-comment">// builder.Build(ctx) inherits the session's tools.</span>
+<span class="go-comment">// builder.WithTools(read).Build(ctx) replaces the session selection.</span>
+conversation, err := builder.WithNoTools().Build(ctx)</code></pre>
+    <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs. In a runner, <code>ufo.ToolsFromContext(ctx)</code> returns the effective IDs. The harness does not own the registry or execute tools.</p>
+    <p>The real demo resolves the selected IDs, then uses their definitions for a generated <code>&lt;tools&gt;</code> prompt section and OpenAI Responses tool declarations. It saves each call before running the tool and saves its result before sending it back to the model under the original call ID. The demo caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits.</p>
   </section>
 
   <section id="lifecycle">
@@ -221,6 +234,7 @@ turn, err := thread.TrySubmit(ctx, text).LiveTurn()
         └─ user C                 ← thread 2 head (future API)</code></pre>
       <figcaption>Threads share a prefix without copying entries. A prompt edit only affects paths that pass through it.</figcaption>
     </figure>
+    <p>The <code>conversations</code> row stores explicit model and tool overrides. It distinguishes inheriting the session’s tools from an explicitly empty selection.</p>
     <p><code>turns</code> stores execution state and the originating thread, not user input or transcript order. <code>tool_calls</code> stores metadata linked to the assistant entry; call IDs are scoped to one turn. Conversation, thread, entry, and turn UIDs are 16-character NanoIDs. This schema is incompatible with the previous SQLite schema; use a fresh database. No migrations are performed.</p>
     <h3 id="crash-recovery">Reopen a conversation after a crash</h3>
     <p>Use the same file-backed SQLite store and the saved conversation UID. Make sure the previous writer has stopped before marking turns abandoned. UFO does not enforce exclusive writer ownership across processes.</p>
@@ -239,7 +253,7 @@ turn, err := thread.TrySubmit(ctx, text).LiveTurn()
         <tr><th scope="row">Runners</th><td>The library does not provide a backend. Supply your own <code>ufo.Runner</code>; <code>LlmRunner</code> and the fixed-reply runner are examples inside this repository, not part of the public API. The standalone fake harness still bypasses locking and storage.</td></tr>
         <tr><th scope="row">History</th><td>History contains only completed transcripts. It does not include accepted, running, failed, or abandoned turns and is not streamed.</td></tr>
         <tr><th scope="row">Restart recovery</th><td>UFO can <a href="#crash-recovery">mark stale running turns abandoned</a>, but it does not resume or replay unfinished turns, look up turns by UID, or deduplicate submissions.</td></tr>
-        <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Avoid using real data until redaction, size limits, and retention controls are in place.</td></tr>
+        <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Individual tools may limit output; storage does not add a size limit or redact it. Use harmless fixtures until retention and redaction controls are in place.</td></tr>
         <tr><th scope="row">Writer ownership</th><td>Callers must ensure that only one writable harness uses a database at a time. Other harnesses can observe it in read-only mode. UFO does not enforce writer ownership: busy tracking is local to one harness, and busy submissions aren’t queued.</td></tr>
       </tbody>
     </table>
@@ -254,7 +268,8 @@ API_KEY=replace-me
 MODEL=replace-me
 REASONING=medium</code></pre>
     <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. The demo sets <code>MODEL</code> and optional <code>REASONING</code> on its session, not as harness defaults. The runner sends them as <code>model</code> and, when set, <code>reasoning.effort</code>. The real demo sets a session default of “You are a minimalistic AI-based assistant.” and sends the effective thread prompt as <code>instructions</code>.</p>
-    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The demo's <code>LlmRunner</code> sends the user and assistant messages from completed turns in that thread, followed by the new message. On an interactive terminal, it previews text as the backend sends it, then replaces the preview with the saved reply. Redirected output contains only the final reply and lifecycle messages. Press Ctrl+C during an active turn to request cancellation and return to the same thread once it finishes. The demo doesn't run tools in real mode. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
+    <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The real demo enables <a href="tools/Read.md">host Read</a> by default. Try asking it to read a harmless UTF-8 test file by absolute path or by a path relative to the directory you launched the demo from. <strong>Read is not sandboxed:</strong> file contents can be sent to the model provider and saved in the transcript. Do not use credentials or sensitive files as fixtures.</p>
+    <p>The demo sends user and assistant messages from completed turns followed by the new message. It previews streamed assistant text on interactive terminals and prints saved tool summaries and replies. Press Ctrl+C during an active turn to request cancellation. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
     <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the conversation’s history.</p>
     <pre><code><span class="go-keyword">package</span> main

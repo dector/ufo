@@ -5,9 +5,11 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"ufo"
+	"ufo/pkg/tools"
 )
 
 func TestConversationSystemPromptSurvivesReopening(t *testing.T) {
@@ -193,5 +195,68 @@ func TestSessionModelSettings(t *testing.T) {
 	}
 	if len(history) != 3 || history[0].Input != "reopen with same session model" || history[1].Input != "reopen with different session model" || history[2].Input != "created conversation" {
 		t.Fatalf("shared history = %+v, want all three inputs in order", history)
+	}
+}
+
+func TestConversationToolSelectionSurvivesReopening(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "conversations.db")
+	read := tools.Read()
+	received := make(chan []tools.ToolID, 1)
+	runner := runnerFunc(func(ctx context.Context, _, input string) (string, error) {
+		received <- ufo.ToolsFromContext(ctx)
+		return input, nil
+	})
+	open := func() ufo.Harness {
+		t.Helper()
+		h, err := ufo.NewBuilder().WithSQLiteStore(path).WithRunner(runner).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = h.Close(context.Background()) })
+		return h
+	}
+	h := open()
+	builder := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read)}).ConversationBuilder()
+	create := func(builder ufo.ConversationBuilder) string {
+		t.Helper()
+		conversation, err := builder.Build(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conversation.UID()
+	}
+	inherited := create(builder)
+	selected := create(builder.WithTools(read))
+	disabled := create(builder.WithNoTools())
+	if err := h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	h = open()
+	withRead := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read)})
+	withoutRead := h.Session(ufo.SessionOptions{})
+	for _, tc := range []struct {
+		name    string
+		id      string
+		session ufo.Session
+		want    []tools.ToolID
+	}{
+		{"inherits Read", inherited, withRead, []tools.ToolID{read.ID}},
+		{"inherits no tools", inherited, withoutRead, nil},
+		{"keeps explicit Read", selected, withoutRead, []tools.ToolID{read.ID}},
+		{"keeps opt-out", disabled, withRead, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conversation, err := tc.session.FindConversation(ctx, tc.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := acceptedTurn(t, conversation.DefaultThread().TrySubmit(ctx, tc.name))
+			expectReply(t, turn, tc.name)
+			if got := <-received; !slices.Equal(got, tc.want) {
+				t.Fatalf("runner tools = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
