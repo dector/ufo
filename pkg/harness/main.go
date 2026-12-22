@@ -40,14 +40,6 @@ type Harness interface {
 	IsReadOnly() bool
 	// Session creates a session with fixed settings. Empty model fields inherit the harness defaults.
 	Session(options SessionOptions) Session
-	// Conversation creates a conversation using the harness defaults.
-	//
-	// Deprecated: use Session(SessionOptions{}).Conversation instead.
-	Conversation(ctx context.Context) (Conversation, error)
-	// FindConversation looks up a conversation using the harness defaults.
-	//
-	// Deprecated: use Session(SessionOptions{}).FindConversation instead.
-	FindConversation(ctx context.Context, uid string) (Conversation, error)
 	// Close stops new store operations, drains accepted turns and active store calls,
 	// then runs provider cleanup. Canceling ctx only stops waiting for shutdown.
 	Close(ctx context.Context) error

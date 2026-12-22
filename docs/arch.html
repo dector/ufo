@@ -96,7 +96,7 @@
 
   <section id="sessions">
     <h2>Harness → Session → Conversation</h2>
-    <p>The harness owns the runner, store, and turn lifecycle. Get a session with <code>h.Session(ufo.SessionOptions{})</code> to use the harness defaults. Use <code>session.Conversation(ctx)</code> to create a conversation and <code>session.FindConversation(ctx, uid)</code> to reopen one. The old harness methods are deprecated shortcuts for the default session.</p>
+    <p>The harness owns the runner, store, and turn lifecycle. Get a session with <code>h.Session(ufo.SessionOptions{})</code> to use the harness defaults. Use <code>session.Conversation(ctx)</code> to create a conversation and <code>session.FindConversation(ctx, uid)</code> to reopen one.</p>
     <p>Set model defaults with <code>WithModelDefaults(ufo.Model{...})</code>. A session can override <code>Provider</code>, <code>ID</code>, and <code>Effort</code> independently. Empty fields inherit from the harness; if still empty, the runner decides what to use. For example, override only reasoning effort:</p>
     <pre><code>session := h.Session(ufo.SessionOptions{
     Model: ufo.Model{Effort: <span class="go-string">"high"</span>},

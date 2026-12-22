@@ -13,14 +13,6 @@ func (h *readOnlyHarness) Session(SessionOptions) Session {
 	return readOnlySession{harness: h}
 }
 
-func (h *readOnlyHarness) Conversation(ctx context.Context) (Conversation, error) {
-	return h.Session(SessionOptions{}).Conversation(ctx)
-}
-
-func (h *readOnlyHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
-	return h.Session(SessionOptions{}).FindConversation(ctx, uid)
-}
-
 type readOnlySession struct {
 	harness *readOnlyHarness
 }

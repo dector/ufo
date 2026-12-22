@@ -25,14 +25,6 @@ func (h *turnHarness) Session(options SessionOptions) Session {
 	return turnSession{harness: h, model: h.modelDefaults.withOverrides(options.Model)}
 }
 
-func (h *turnHarness) Conversation(ctx context.Context) (Conversation, error) {
-	return h.Session(SessionOptions{}).Conversation(ctx)
-}
-
-func (h *turnHarness) FindConversation(ctx context.Context, uid string) (Conversation, error) {
-	return h.Session(SessionOptions{}).FindConversation(ctx, uid)
-}
-
 type turnSession struct {
 	harness *turnHarness
 	model   Model

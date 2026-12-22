@@ -14,8 +14,6 @@ func TestSessionModelSettings(t *testing.T) {
 		"default session": defaults,
 		"effort override": {Provider: defaults.Provider, ID: defaults.ID, Effort: "high"},
 		"model override":  {Provider: "other-provider", ID: "other-model", Effort: defaults.Effort},
-		"direct create":   defaults,
-		"direct find":     defaults,
 	}
 	runner := runnerFunc(func(ctx context.Context, _, input string) (string, error) {
 		if got := ufo.ModelFromContext(ctx); got != want[input] {
@@ -53,16 +51,4 @@ func TestSessionModelSettings(t *testing.T) {
 	if len(history) != 3 || history[0].Input != "effort override" || history[1].Input != "model override" || history[2].Input != "default session" {
 		t.Fatalf("shared history = %+v, want all three inputs in order", history)
 	}
-
-	// The deprecated shortcuts still work and use the harness defaults.
-	legacy, err := h.Conversation(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expectReply(t, acceptedTurn(t, legacy.TrySubmit(ctx, "direct create")), "direct create")
-	legacy, err = h.FindConversation(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expectReply(t, acceptedTurn(t, legacy.TrySubmit(ctx, "direct find")), "direct find")
 }
