@@ -14,7 +14,7 @@ import (
 func ListFiles() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
-		ID:          "ufo:listfiles+host",
+		ID:          ToolID{Namespace: "ufo", Name: "listfiles", Variant: "host", Major: 1},
 		Name:        "ListFiles",
 		Description: "List immediate directory entries, including hidden ones, as a sorted JSON array of names. Directories end with /. Omit path to list the working directory.",
 		InputSchema: InputSchema{Fields: []InputField{

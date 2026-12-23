@@ -16,9 +16,9 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 	}
 	selected := make(map[string]tools.Tool, len(ids))
 	for _, id := range ids {
-		tool, ok := r.toolRegistry[id]
+		tool, ok := r.findTool(id)
 		if !ok {
-			return nil, fmt.Errorf("LLM runner has no registered tool for %q", id)
+			return nil, fmt.Errorf("LLM runner has no compatible registered tool for %q", id)
 		}
 		if _, exists := selected[tool.Name]; exists {
 			return nil, fmt.Errorf("multiple selected tools use the name %q", tool.Name)
@@ -27,6 +27,19 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 		selected[tool.Name] = tool
 	}
 	return selected, nil
+}
+
+func (r Runner) findTool(required tools.ToolID) (tools.Tool, bool) {
+	var best tools.Tool
+	found := false
+	for id, tool := range r.toolRegistry {
+		if id.Namespace == required.Namespace && id.Name == required.Name &&
+			id.Variant == required.Variant && id.Major == required.Major &&
+			id.Minor >= required.Minor && (!found || id.Minor > best.ID.Minor) {
+			best, found = tool, true
+		}
+	}
+	return best, found
 }
 
 func (r Runner) runTool(ctx context.Context, tool tools.Tool, call core.ToolCall, save func(core.TurnStep) error, progress core.ProgressReporter) (string, error) {

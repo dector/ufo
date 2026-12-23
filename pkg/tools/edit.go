@@ -16,7 +16,7 @@ import (
 func Edit() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
-		ID:          "ufo:edit+host",
+		ID:          ToolID{Namespace: "ufo", Name: "edit", Variant: "host", Major: 1},
 		Name:        "Edit",
 		Description: "Replace one exact text match in an existing file, or explicitly create a new file without overwriting. Relative paths start at the working directory.",
 		InputSchema: InputSchema{Fields: []InputField{

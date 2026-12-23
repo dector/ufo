@@ -18,7 +18,7 @@ const readMaxBytes = 64 * 1024
 func Read() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
-		ID:          "ufo:read+host",
+		ID:          ToolID{Namespace: "ufo", Name: "read", Variant: "host", Major: 1},
 		Name:        "Read",
 		Description: "Read an entire UTF-8 text file, up to 64 KiB. Relative paths start at the working directory.",
 		InputSchema: InputSchema{Fields: []InputField{

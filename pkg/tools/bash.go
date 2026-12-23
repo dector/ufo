@@ -21,7 +21,7 @@ const (
 func Bash() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
-		ID:          "ufo:bash+host",
+		ID:          ToolID{Namespace: "ufo", Name: "bash", Variant: "host", Major: 1},
 		Name:        "Bash",
 		Description: "Run a non-interactive Bash command in the working directory with a 60-second timeout. Returns the exit code and the last 64 KiB of combined stdout and stderr, with a truncation flag.",
 		InputSchema: InputSchema{Fields: []InputField{

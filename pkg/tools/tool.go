@@ -10,9 +10,6 @@ import (
 	"github.com/dector/ufo/pkg/ai"
 )
 
-// ToolID identifies a particular implementation independently of its model-facing name.
-type ToolID string
-
 // InputType describes the kind of value a tool input accepts.
 type InputType = ai.InputType
 
