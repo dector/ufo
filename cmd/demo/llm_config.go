@@ -9,16 +9,9 @@ import (
 
 	"ufo"
 	"ufo/internal/engine"
-	"ufo/pkg/ai"
 	"ufo/pkg/ai/openai"
 	"ufo/pkg/tools"
 )
-
-func openAIStarter(client openai.Client) engine.StartTurn {
-	return func(request ai.Request) (engine.ModelTurn, error) {
-		return client.NewTurn(request)
-	}
-}
 
 func loadLlmRunner(path string, catalog ...tools.Tool) (engine.Runner, ufo.Model, error) {
 	file, err := os.Open(path)
@@ -74,5 +67,5 @@ func loadLlmRunner(path string, catalog ...tools.Tool) (engine.Runner, ufo.Model
 		return engine.Runner{}, ufo.Model{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
 	}
 	client := openai.NewClient(base.JoinPath("responses").String(), apiKey)
-	return engine.New(openAIStarter(client), apiKey, catalog...), model, nil
+	return engine.New(client.StartTurn, apiKey, catalog...), model, nil
 }

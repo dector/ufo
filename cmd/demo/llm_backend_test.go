@@ -32,7 +32,7 @@ func TestLlmRunnerWithInjectedBackend(t *testing.T) {
 	}
 	tool := tools.ListFiles()
 	const callID = "list-1"
-	start := func(req ai.Request) (engine.ModelTurn, error) {
+	start := func(req ai.Request) (ai.Turn, error) {
 		if len(req.Tools) != 1 || req.Tools[0].Name != tool.Name {
 			t.Errorf("offered tools = %+v, want %s", req.Tools, tool.Name)
 		}

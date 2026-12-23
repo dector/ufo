@@ -51,6 +51,15 @@ type Turn struct {
 	request responseRequest
 }
 
+// StartTurn prepares a model turn through the provider-neutral backend interface.
+func (c Client) StartTurn(input ai.Request) (ai.Turn, error) {
+	turn, err := c.NewTurn(input)
+	if err != nil {
+		return nil, err
+	}
+	return turn, nil
+}
+
 // NewTurn prepares a model turn without making a network request.
 func (c Client) NewTurn(input ai.Request) (*Turn, error) {
 	request := responseRequest{Model: input.Model, Instructions: input.Instructions, Stream: true}

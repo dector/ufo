@@ -66,7 +66,7 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	t.Cleanup(backend.Close)
 
 	read := tools.Read()
-	runner := engine.New(openAIStarter(openai.NewClient(backend.URL, "test")), "test", read)
+	runner := engine.New(openai.NewClient(backend.URL, "test").StartTurn, "test", read)
 	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
 	if err != nil {
 		t.Fatal(err)

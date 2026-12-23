@@ -13,13 +13,8 @@ import (
 
 const maxLlmToolCalls = 8
 
-// ModelTurn produces model replies and accepts results from the previous tool calls.
-type ModelTurn interface {
-	Next(ctx context.Context, results []ai.ToolResult, onText func(string)) (ai.Completion, error)
-}
-
 // StartTurn prepares a model turn with its own continuation state.
-type StartTurn func(ai.Request) (ModelTurn, error)
+type StartTurn func(ai.Request) (ai.Turn, error)
 
 // Runner runs the model/tool loop for a harness.
 type Runner struct {

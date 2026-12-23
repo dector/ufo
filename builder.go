@@ -2,8 +2,12 @@ package ufo
 
 import (
 	"errors"
+	"slices"
 
+	"ufo/internal/engine"
+	"ufo/pkg/ai"
 	"ufo/pkg/harness"
+	"ufo/pkg/tools"
 )
 
 // HarnessBuilder configures a harness and opens its store at build time.
@@ -14,6 +18,11 @@ type HarnessBuilder interface {
 	WithSQLiteStore(path string) HarnessBuilder
 	// WithInMemoryStore selects a fresh private SQLite store for writable mode.
 	WithInMemoryStore() HarnessBuilder
+	// WithModelBackend configures the default runner and its tool catalog.
+	// Sessions and conversations still select which tools to offer.
+	// Do not combine a backend with a custom runner.
+	WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder
+	// WithRunner configures a custom runner instead of a model backend.
 	WithRunner(runner Runner) HarnessBuilder
 	// WithAutoAbandonOnFind marks stale running turns when FindConversation
 	// reopens an existing writable conversation. Use only after the previous writer has stopped.
@@ -23,7 +32,10 @@ type HarnessBuilder interface {
 }
 
 type builder struct {
-	inner harness.HarnessBuilder
+	inner       harness.HarnessBuilder
+	runner      Runner
+	backend     ai.Backend
+	toolCatalog []tools.Tool
 }
 
 // NewBuilder creates a builder for a writable or read-only harness.
@@ -67,8 +79,14 @@ func storeWithCleanup(store ReadOnlySQLiteStore, err error) (HistoryStore, func(
 	return store, store.Close, nil
 }
 
+func (b *builder) WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder {
+	b.backend = backend
+	b.toolCatalog = slices.Clone(catalog)
+	return b
+}
+
 func (b *builder) WithRunner(runner Runner) HarnessBuilder {
-	b.inner.WithRunner(runner)
+	b.runner = runner
 	return b
 }
 
@@ -82,4 +100,13 @@ func (b *builder) ReadOnly() HarnessBuilder {
 	return b
 }
 
-func (b *builder) Build() (Harness, error) { return b.inner.Build() }
+func (b *builder) Build() (Harness, error) {
+	runner := b.runner
+	if b.backend != nil {
+		if runner != nil {
+			return nil, errors.New("ufo: builder cannot use both a model backend and a custom runner")
+		}
+		runner = engine.New(b.backend.StartTurn, "", b.toolCatalog...)
+	}
+	return b.inner.WithRunner(runner).Build()
+}
