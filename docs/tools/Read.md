@@ -38,9 +38,14 @@ import (
     "ufo/pkg/tools"
 )
 
-// Register read with your runner, then select it for the session:
+// Register Read with the default runner, then select it for the session.
 read := tools.Read()
-session := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read)})
+h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client, read).Build()
+// After checking err:
+session := h.Session(ufo.SessionOptions{
+    Model: ufo.Model{ID: modelID},
+    Tools: ufo.Tools(read),
+})
 ```
 
 A conversation inherits the session's selection unless it calls `WithTools(read)` or `WithNoTools()`. The explicit choice survives reopening. See [tool selection and execution](../arch.html#tools) for the runner's role.

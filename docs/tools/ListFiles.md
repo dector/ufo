@@ -12,6 +12,6 @@ The result is a JSON array sorted by entry name, for example `[".gitignore","doc
 
 In the [real demo](../arch.html#quickstart), type `/new` and ask the model to list a directory. The tool uses the process's OS permissions, not a sandbox. Directory listings may be sent to the model provider and saved in the transcript, so use a directory whose names are safe to share.
 
-To use it in Go, register `tools.ListFiles()` with your runner and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
+To use it in Go, pass `tools.ListFiles()` to `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
 
 [Back to the tool index](README.md)

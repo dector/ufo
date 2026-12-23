@@ -47,7 +47,7 @@
 <main>
   <header>
     <h1>UFO architecture and API quickstart</h1>
-    <p>UFO (Universal Fleet Orchestration) is a Go library for running conversation turns. Use <code>ufo.NewBuilder()</code> with a runner that produces replies and a store that records accepted turns and their outcomes.</p>
+    <p>UFO (Universal Fleet Orchestration) is a Go library for running conversation turns. Configure a store and call <code>WithModelBackend</code> to use UFO’s default runner. Use <code>WithRunner</code> instead only when you need custom turn execution.</p>
     <nav aria-label="On this page">
       <a href="#packages">Packages</a> ·
       <a href="#sessions">Sessions</a> ·
@@ -64,7 +64,7 @@
     <figure>
       <svg class="diagram" viewBox="0 0 460 340" role="img" aria-labelledby="packages-title packages-desc">
         <title id="packages-title">UFO package dependencies</title>
-        <desc id="packages-desc">The API caller and internal fake package import ufo. The public ufo package uses the turn engine and store contract in ufo/pkg/harness and the SQLite implementation in ufo/pkg/harness/sqlite. The SQLite implementation depends on the store contract, not the other way around.</desc>
+        <desc id="packages-desc">The API caller and internal fake package import ufo. The public ufo package uses the turn lifecycle and store contract in ufo/pkg/harness and the SQLite implementation in ufo/pkg/harness/sqlite. The SQLite implementation depends on the store contract, not the other way around. The default runner and model backend packages are described after the diagram.</desc>
         <defs>
           <marker id="package-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path class="arrow" d="M0 0 L10 5 L0 10 Z"/>
@@ -86,13 +86,14 @@
         <text x="230" y="197">Constructors and types</text>
         <rect class="node" x="12" y="255" width="194" height="62" rx="8"/>
         <text class="label" x="109" y="281">ufo/pkg/harness</text>
-        <text x="109" y="303">Engine and store contract</text>
+        <text x="109" y="303">Lifecycle and store contract</text>
         <rect class="node" x="254" y="255" width="194" height="62" rx="8"/>
         <text class="label" x="351" y="281">ufo/pkg/harness/sqlite</text>
         <text x="351" y="303">SQLite implementation</text>
       </svg>
-      <figcaption>Import <code>ufo</code> for the public API. A writable harness needs a store option and a runner. A read-only harness needs a store option but no runner. Built-in tool definitions and handlers live in <code>ufo/pkg/tools</code>. The fakes are available only inside the repository.</figcaption>
+      <figcaption>Import <code>ufo</code> for the public API. A writable harness needs a store and either a model backend or a custom runner, not both. A read-only harness needs only a store. The fakes are available only inside the repository.</figcaption>
     </figure>
+    <p>UFO’s default runner lives in <code>internal/engine</code> and runs the model/tool loop. <code>ufo/pkg/ai</code> defines the backend interface and provider-neutral types. <code>ufo/pkg/ai/openai</code> handles the Responses wire format and streaming. Built-in tool definitions and handlers live in <code>ufo/pkg/tools</code>.</p>
   </section>
 
   <section id="sessions">
@@ -101,7 +102,7 @@
     <p>Set model defaults with <code>SessionOptions.Model</code>. A conversation can override <code>Provider</code>, <code>ID</code>, and <code>Effort</code> independently with <code>ConversationBuilder.WithModel</code>. Unset fields inherit from the current session; the runner interprets any values that are still empty. For example, override only reasoning effort for a conversation:</p>
     <pre><code>conversation, err := session.ConversationBuilder().
     WithModel(ufo.Model{Effort: <span class="go-string">"high"</span>}).Build(ctx)</code></pre>
-    <p>In any runner method, <code>ufo.ModelFromContext(ctx)</code> returns the resolved settings for that turn. The runner chooses how to use them; the harness does not choose a backend. The store saves only explicit conversation overrides, not session defaults.</p>
+    <p>In any runner method, <code>ufo.ModelFromContext(ctx)</code> returns the resolved settings for that turn. The default runner sends <code>ID</code> and <code>Effort</code> to the backend configured at build time; <code>Provider</code> does not switch backends. A custom runner can interpret these settings itself. The store saves only explicit conversation overrides, not session defaults.</p>
     <p>To change inherited model settings, create another session and reopen the same conversation UID. Explicit conversation overrides and saved history stay unchanged. The harness allows only one active turn per conversation across all its sessions; it does not assign a writer session.</p>
     <h3>System prompts</h3>
     <p>Set <code>SessionOptions.SystemPrompt</code> as a default for new conversations, or replace it when building a conversation:</p>
@@ -116,15 +117,21 @@ thread := conversation.DefaultThread()</code></pre>
 
   <section id="tools">
     <h2>Tool selection and execution</h2>
-    <p>Register tool implementations with the runner. Select which ones a session or conversation may use through the harness API. A definition from <code>ufo/pkg/tools</code> has an internal ID, model-facing name, description, typed input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host</code>) and <code>ListFiles</code> (<code>ufo:listfiles+host</code>).</p>
+    <p>Pass tool implementations to <code>WithModelBackend</code> to register them in the default runner’s catalog. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host</code>) and <code>ListFiles</code> (<code>ufo:listfiles+host</code>).</p>
     <pre><code>read, listFiles := tools.Read(), tools.ListFiles() <span class="go-comment">// import "ufo/pkg/tools"</span>
-session := h.Session(ufo.SessionOptions{Tools: ufo.Tools(read, listFiles)})
+h, err := ufo.NewBuilder().WithInMemoryStore().
+    WithModelBackend(client, read, listFiles).Build()
+<span class="go-comment">// After checking err:</span>
+session := h.Session(ufo.SessionOptions{
+    Model: ufo.Model{ID: modelID},
+    Tools: ufo.Tools(read, listFiles),
+})
 builder := session.ConversationBuilder()
 <span class="go-comment">// builder.Build(ctx) inherits both tools.</span>
 <span class="go-comment">// builder.WithTools(read).Build(ctx) selects only Read.</span>
 conversation, err := builder.WithNoTools().Build(ctx)</code></pre>
-    <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs. In a runner, <code>ufo.ToolsFromContext(ctx)</code> returns the effective IDs. The harness does not own the registry or execute tools.</p>
-    <p>The real demo resolves the selected IDs, then uses their definitions for a generated <code>&lt;tools&gt;</code> prompt section and OpenAI Responses tool declarations. It saves each call before running the tool and saves its result before sending it back to the model under the original call ID. The demo caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits.</p>
+    <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs, so register the corresponding implementations again when reopening the store. A custom runner can get the effective IDs from <code>ufo.ToolsFromContext(ctx)</code> and resolve them itself.</p>
+    <p>The default runner sends the selected tool definitions to the backend without adding them to the system prompt. With live parts enabled, it saves each call before running the tool and saves the result before sending it back to the model under the original call ID. It caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits.</p>
   </section>
 
   <section id="lifecycle">
@@ -250,7 +257,7 @@ turn, err := thread.TrySubmit(ctx, text).LiveTurn()
     <table>
       <thead><tr><th scope="col">Part</th><th scope="col">Status</th></tr></thead>
       <tbody>
-        <tr><th scope="row">Runners</th><td>The library does not provide a backend. Supply your own <code>ufo.Runner</code>; <code>LlmRunner</code> and the fixed-reply runner are examples inside this repository, not part of the public API. The standalone fake harness still bypasses locking and storage.</td></tr>
+        <tr><th scope="row">Model backends</th><td>UFO provides an OpenAI Responses adapter, but does not choose an endpoint, credentials, or tools for you. Each default runner uses the backend configured on its builder; there is no built-in provider routing.</td></tr>
         <tr><th scope="row">History</th><td>History contains only completed transcripts. It does not include accepted, running, failed, or abandoned turns and is not streamed.</td></tr>
         <tr><th scope="row">Restart recovery</th><td>UFO can <a href="#crash-recovery">mark stale running turns abandoned</a>, but it does not resume or replay unfinished turns, look up turns by UID, or deduplicate submissions.</td></tr>
         <tr><th scope="row">Raw tool data</th><td>SQLite stores argument and output bytes without redaction or truncation. With a file-backed store, those bytes survive restarts. Individual tools may limit output; storage does not add a size limit or redact it. Use harmless fixtures until retention and redaction controls are in place.</td></tr>
@@ -261,6 +268,14 @@ turn, err := thread.TrySubmit(ctx, text).LiveTurn()
 
   <section id="quickstart">
     <h2>Quickstart</h2>
+    <h3>Build a harness with the default runner</h3>
+    <p>Import <code>ufo</code> and <code>ufo/pkg/ai/openai</code>. Pass your full Responses endpoint URL (including <code>/responses</code>) and API key to the client. This example registers no tools.</p>
+    <pre><code>client := openai.NewClient(endpoint, apiKey)
+h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client).Build()
+<span class="go-comment">// After checking err:</span>
+<span class="go-keyword">defer</span> h.Close(ctx)
+session := h.Session(ufo.SessionOptions{Model: ufo.Model{ID: modelID}})</code></pre>
+    <p>Use <code>WithRunner</code> instead of <code>WithModelBackend</code> if your application needs custom execution. See <a href="#tools">tool selection and execution</a> for configuring the default runner’s tool catalog.</p>
     <h3>Run the demo with a model backend</h3>
     <p>From the repository root, <code>go run ./cmd/demo</code> starts in echo mode. To use an OpenAI-compatible backend, put these settings in <code>.env.local</code> in the working directory. The repository ignores this file; don't commit your API key.</p>
     <pre><code>OPENAPI_URL=https://example.invalid/v1
