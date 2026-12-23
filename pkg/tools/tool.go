@@ -5,29 +5,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"ufo/pkg/ai"
 )
 
 // ToolID identifies a particular implementation independently of its model-facing name.
 type ToolID string
 
 // InputType describes the kind of value a tool input accepts.
-type InputType uint8
+type InputType = ai.InputType
 
-const InputString InputType = 1
+const InputString = ai.InputString
 
 // InputField describes one named input to a tool.
-type InputField struct {
-	Name        string
-	Type        InputType
-	Description string
-	Required    bool
-}
+type InputField = ai.InputField
 
 // InputSchema describes the input object independently of a provider's wire format.
-type InputSchema struct {
-	Fields                    []InputField
-	AllowAdditionalProperties bool
-}
+type InputSchema = ai.InputSchema
 
 // Tool groups a tool's model declaration and its executable handler.
 type Tool struct {
@@ -37,6 +31,15 @@ type Tool struct {
 	InputSchema InputSchema
 
 	run func(context.Context, json.RawMessage) (string, error)
+}
+
+// Definition returns the model-facing description of the tool, without its handler.
+func (t Tool) Definition() ai.ToolDefinition {
+	return ai.ToolDefinition{
+		Name:        t.Name,
+		Description: t.Description,
+		InputSchema: t.InputSchema,
+	}
 }
 
 // Run executes the tool with the model's JSON arguments.
