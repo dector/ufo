@@ -2,14 +2,12 @@ package ufo
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/dector/ufo/internal/utils"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness/internal/core"
 	"github.com/dector/ufo/pkg/harness/internal/engine"
 	"github.com/dector/ufo/pkg/harness/internal/toolregistry"
-	"github.com/dector/ufo/pkg/tools"
 )
 
 // HarnessBuilder configures a harness and opens its store at build time.
@@ -35,17 +33,6 @@ type HarnessBuilder interface {
 	Build() (Harness, error)
 	// MustBuild calls Build and panics if it returns an error.
 	MustBuild() Harness
-}
-
-// ToolRegistry lists the implementations available to the default runner.
-// The zero value registers no tools.
-type ToolRegistry struct {
-	entries []tools.Tool
-}
-
-// NewToolRegistry collects tools for WithToolRegistry. Build validates the entries.
-func NewToolRegistry(entries ...tools.Tool) ToolRegistry {
-	return ToolRegistry{entries: slices.Clone(entries)}
 }
 
 type builder struct {

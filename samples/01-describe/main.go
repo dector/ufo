@@ -32,11 +32,14 @@ func main() {
 
 	// 2. Build the harness with an in-memory store and register the tools it can run.
 	// These read-only tools are not sandboxed. Use only in a trusted checkout.
-	ls, read := builtin.Ls(), builtin.Read()
+	tools := ufo.NewToolRegistryBuilder().
+		WithTool("ls", builtin.Ls()).
+		WithTool("read", builtin.Read()).
+		MustBuild()
 	harness := ufo.NewBuilder().
 		WithInMemoryStore().
 		WithModelBackend(openai.NewClient(responsesURL, apiKey)).
-		WithToolRegistry(ufo.NewToolRegistry(ls, read)).
+		WithToolRegistry(tools).
 		MustBuild()
 	defer harness.Close(ctx)
 
@@ -44,7 +47,7 @@ func main() {
 	// tools to offer the model. Registration alone does not expose a tool.
 	session := harness.Session(ufo.SessionOptions{
 		Model:   ufo.Model{ID: model, Effort: effort},
-		Tools:   ufo.Tools(ls, read),
+		Tools:   tools.All(),
 		Workdir: ".",
 	})
 	conversation := session.ConversationBuilder().MustBuild(ctx)
