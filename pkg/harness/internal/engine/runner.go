@@ -118,11 +118,11 @@ func (r Runner) RunWithEvents(ctx context.Context, _ string, input string, histo
 		}
 		results = results[:0]
 		for _, call := range step.ToolCalls {
-			output, err := r.runTool(ctx, selected[call.Name], call, save, progress)
+			result, err := r.runTool(ctx, selected[call.Name], call, save, progress)
 			if err != nil {
 				return core.AssistantStep{}, err
 			}
-			results = append(results, ai.ToolResult{CallID: call.ID, Output: output})
+			results = append(results, result)
 		}
 	}
 }

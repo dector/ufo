@@ -30,30 +30,43 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 	return selected, nil
 }
 
-func (r Runner) runTool(ctx context.Context, tool tools.Tool, call core.ToolCall, save func(core.TurnStep) error, progress core.ProgressReporter) (string, error) {
+func (r Runner) runTool(ctx context.Context, tool tools.Tool, call core.ToolCall, save func(core.TurnStep) error, progress core.ProgressReporter) (ai.ToolResult, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return ai.ToolResult{}, err
 	}
 	if progress != nil {
 		progress.ToolStarted(call)
 	}
-	output, err := tool.Run(ctx, call.Arguments)
+	var output tools.Result
+	var err error
+	if resultTool, ok := tool.(tools.ResultTool); ok {
+		output, err = resultTool.RunWithResult(ctx, call.Arguments)
+	} else {
+		output.Text, err = tool.Run(ctx, call.Arguments)
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return "", ctxErr
+		return ai.ToolResult{}, ctxErr
 	}
 	result := core.ToolResultStep{CallID: call.ID, Status: core.ToolCallSucceeded}
-	if err != nil {
+	modelResult := ai.ToolResult{CallID: call.ID, Output: output.Text}
+	switch {
+	case err != nil:
 		result.Status = core.ToolCallFailed
 		result.Summary = "Failed: " + r.formatToolError(err.Error())
-		output = result.Summary
-	} else {
-		result.Summary = fmt.Sprintf("Returned %d bytes", len(output))
+		result.Output = []byte(result.Summary)
+		modelResult.Output = result.Summary
+	case len(output.Images) > 0:
+		// Image-bearing results are available to the backend for this turn only.
+		result.Summary = fmt.Sprintf("Returned image attachments: %d", len(output.Images))
+		modelResult.Attachments = &ai.ToolAttachments{Images: output.Images}
+	default:
+		result.Summary = fmt.Sprintf("Returned %d bytes", len(output.Text))
+		result.Output = []byte(output.Text)
 	}
-	result.Output = []byte(output)
 	if err := save(result); err != nil {
-		return "", err
+		return ai.ToolResult{}, err
 	}
-	return output, nil
+	return modelResult, nil
 }
 
 func (r Runner) formatToolError(text string) string {

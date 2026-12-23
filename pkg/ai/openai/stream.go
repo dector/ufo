@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,9 +116,12 @@ func (t *Turn) NextIter(ctx context.Context, results []ai.ToolResult) iter.Seq2[
 	return func(yield func(ai.StreamEvent, error) bool) {
 		request := t.request
 		for _, result := range results {
-			request.Input = append(request.Input, responseToolOutput{
-				Type: "function_call_output", CallID: result.CallID, Output: result.Output,
-			})
+			output, err := encodeToolOutput(result)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			request.Input = append(request.Input, output)
 		}
 		completion, err := t.client.requestCompletion(ctx, request, func(text string) bool {
 			return yield(ai.TextDelta{Text: text}, nil)
@@ -143,7 +147,42 @@ func (t *Turn) NextIter(ctx context.Context, results []ai.ToolResult) iter.Seq2[
 type responseToolOutput struct {
 	Type   string `json:"type"`
 	CallID string `json:"call_id"`
-	Output string `json:"output"`
+	Output any    `json:"output"` // A string or an array of input content blocks.
+}
+
+type responseToolOutputContent struct {
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	ImageURL string `json:"image_url,omitempty"`
+}
+
+func encodeToolOutput(result ai.ToolResult) (responseToolOutput, error) {
+	output := responseToolOutput{Type: "function_call_output", CallID: result.CallID, Output: result.Output}
+	if result.Attachments == nil || len(result.Attachments.Images) == 0 {
+		return output, nil
+	}
+
+	images := result.Attachments.Images
+	content := make([]responseToolOutputContent, 0, len(images)+1)
+	if result.Output != "" {
+		content = append(content, responseToolOutputContent{Type: "input_text", Text: result.Output})
+	}
+	for _, image := range images {
+		switch image.MIMEType {
+		case "image/png", "image/jpeg", "image/gif", "image/webp":
+		default:
+			return responseToolOutput{}, errors.New("OpenAI tool output images must have PNG, JPEG, GIF, or WebP MIME types")
+		}
+		if len(image.Data) == 0 {
+			return responseToolOutput{}, errors.New("OpenAI tool output image is empty")
+		}
+		content = append(content, responseToolOutputContent{
+			Type:     "input_image",
+			ImageURL: "data:" + image.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(image.Data),
+		})
+	}
+	output.Output = content
+	return output, nil
 }
 
 type responseInputMessage struct {

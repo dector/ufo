@@ -43,8 +43,20 @@ type ToolCall struct {
 	Arguments json.RawMessage
 }
 
+// ImageAttachment is an encoded image, with its original bytes (not base64).
+type ImageAttachment struct {
+	MIMEType string
+	Data     []byte
+}
+
+// ToolAttachments holds the non-text content of a tool result.
+type ToolAttachments struct {
+	Images []ImageAttachment
+}
+
 // ToolResult is the output to send back for a tool call.
 type ToolResult struct {
-	CallID string
-	Output string
+	CallID      string
+	Output      string
+	Attachments *ToolAttachments
 }

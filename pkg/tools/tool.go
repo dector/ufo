@@ -33,6 +33,19 @@ type Tool interface {
 	Run(ctx context.Context, args json.RawMessage) (string, error)
 }
 
+// Result is the model-facing text and any images returned by a tool.
+type Result struct {
+	Text   string
+	Images []ai.ImageAttachment
+}
+
+// ResultTool is an optional tool interface for returning attachments. The harness
+// calls RunWithResult instead of Run when the tool implements it.
+type ResultTool interface {
+	Tool
+	RunWithResult(ctx context.Context, args json.RawMessage) (Result, error)
+}
+
 // WorkdirFromContext returns the configured turn working directory, or an empty
 // string if the tool should use its own default. The directory is not a sandbox.
 func WorkdirFromContext(ctx context.Context) string {
