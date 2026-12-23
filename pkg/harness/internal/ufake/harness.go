@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/dector/ufo/internal/uid"
+	"github.com/dector/ufo/internal/utils"
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
 )
@@ -77,6 +78,10 @@ func (b fakeConversationBuilder) Build(ctx context.Context) (ufo.Conversation, e
 	}
 	h.conversations.Store(id, thread)
 	return h.conversation(id, thread), nil
+}
+
+func (b fakeConversationBuilder) MustBuild(ctx context.Context) ufo.Conversation {
+	return utils.Must(b.Build(ctx))
 }
 
 func (s fakeSession) FindConversation(ctx context.Context, id string) (ufo.Conversation, error) {

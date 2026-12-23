@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/dector/ufo/internal/utils"
 	"github.com/dector/ufo/pkg/tools"
 )
 
@@ -56,6 +57,8 @@ type ConversationBuilder interface {
 	WithSystemPrompt(prompt SystemPrompt) ConversationBuilder
 	// Build saves a new empty conversation. A read-only session returns ErrReadOnly.
 	Build(ctx context.Context) (Conversation, error)
+	// MustBuild calls Build and panics if it returns an error.
+	MustBuild(ctx context.Context) Conversation
 }
 
 // ConversationOptions are the settings saved when a conversation is created.
@@ -114,6 +117,10 @@ func (b conversationBuilder) WithSystemPrompt(prompt SystemPrompt) ConversationB
 
 func (b conversationBuilder) Build(ctx context.Context) (Conversation, error) {
 	return b.build(ctx, b.options)
+}
+
+func (b conversationBuilder) MustBuild(ctx context.Context) Conversation {
+	return utils.Must(b.Build(ctx))
 }
 
 func (m Model) withOverrides(overrides Model) Model {

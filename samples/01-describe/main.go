@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"log"
 
+	. "github.com/dector/ufo/internal/utils"
 	"github.com/dector/ufo/pkg/ai/openai"
 	ufo "github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools/builtin"
-	. "github.com/dector/ufo/samples/internal/util"
 )
 
 // 1. Set the API endpoint, credentials, and model settings.
@@ -33,10 +33,10 @@ func main() {
 	// 2. Build the harness with an in-memory store and register the tools it can run.
 	// These read-only tools are not sandboxed. Use only in a trusted checkout.
 	tools := ufo.Tools(builtin.Ls(), builtin.Read())
-	harness := Must(ufo.NewBuilder().
+	harness := ufo.NewBuilder().
 		WithInMemoryStore().
 		WithModelBackend(openai.NewClient(responsesURL, apiKey), tools...).
-		Build())
+		MustBuild()
 	defer harness.Close(ctx)
 
 	// 3. Open a conversation in the current directory and select which registered
@@ -46,7 +46,7 @@ func main() {
 		Tools:   tools,
 		Workdir: ".",
 	})
-	conversation := Must(session.ConversationBuilder().Build(ctx))
+	conversation := session.ConversationBuilder().MustBuild(ctx)
 
 	// 4. Submit one prompt, wait for the assistant's reply, and print it.
 	turn := Must(conversation.DefaultThread().TrySubmit(ctx, prompt).Turn())

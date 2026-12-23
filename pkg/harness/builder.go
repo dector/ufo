@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/dector/ufo/internal/utils"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness/internal/core"
 	"github.com/dector/ufo/pkg/harness/internal/engine"
@@ -30,6 +31,8 @@ type HarnessBuilder interface {
 	WithAutoAbandonOnFind() HarnessBuilder
 	ReadOnly() HarnessBuilder
 	Build() (Harness, error)
+	// MustBuild calls Build and panics if it returns an error.
+	MustBuild() Harness
 }
 
 type builder struct {
@@ -114,4 +117,8 @@ func (b *builder) Build() (Harness, error) {
 		runner = defaultRunner
 	}
 	return b.inner.WithRunner(runner).Build()
+}
+
+func (b *builder) MustBuild() Harness {
+	return utils.Must(b.Build())
 }
