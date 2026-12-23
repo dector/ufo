@@ -8,15 +8,13 @@ import (
 	"strings"
 
 	"ufo"
-	"ufo/internal/engine"
 	"ufo/pkg/ai/openai"
-	"ufo/pkg/tools"
 )
 
-func loadLlmRunner(path string, catalog ...tools.Tool) (engine.Runner, ufo.Model, error) {
+func loadOpenAIClient(path string) (openai.Client, ufo.Model, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return engine.Runner{}, ufo.Model{}, err
+		return openai.Client{}, ufo.Model{}, err
 	}
 	defer file.Close()
 
@@ -39,7 +37,7 @@ func loadLlmRunner(path string, catalog ...tools.Tool) (engine.Runner, ufo.Model
 		key, value, ok := strings.Cut(text, "=")
 		key = strings.TrimSpace(key)
 		if !ok || key == "" {
-			return engine.Runner{}, ufo.Model{}, fmt.Errorf("%s:%d: expected KEY=value", path, line)
+			return openai.Client{}, ufo.Model{}, fmt.Errorf("%s:%d: expected KEY=value", path, line)
 		}
 		field, known := fields[key]
 		if !known {
@@ -48,24 +46,23 @@ func loadLlmRunner(path string, catalog ...tools.Tool) (engine.Runner, ufo.Model
 		value = strings.TrimSpace(value)
 		if value != "" && (value[0] == '\'' || value[0] == '"') {
 			if len(value) < 2 || value[len(value)-1] != value[0] {
-				return engine.Runner{}, ufo.Model{}, fmt.Errorf("%s:%d: unclosed quoted value", path, line)
+				return openai.Client{}, ufo.Model{}, fmt.Errorf("%s:%d: unclosed quoted value", path, line)
 			}
 			value = value[1 : len(value)-1]
 		}
 		*field = value
 	}
 	if err := scanner.Err(); err != nil {
-		return engine.Runner{}, ufo.Model{}, fmt.Errorf("read %s: %w", path, err)
+		return openai.Client{}, ufo.Model{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	for _, key := range []string{"OPENAPI_URL", "API_KEY", "MODEL"} {
 		if *fields[key] == "" {
-			return engine.Runner{}, ufo.Model{}, fmt.Errorf("%s: %s is required", path, key)
+			return openai.Client{}, ufo.Model{}, fmt.Errorf("%s: %s is required", path, key)
 		}
 	}
 	base, err := url.Parse(baseURL)
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" || base.User != nil || base.Fragment != "" {
-		return engine.Runner{}, ufo.Model{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
+		return openai.Client{}, ufo.Model{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
 	}
-	client := openai.NewClient(base.JoinPath("responses").String(), apiKey)
-	return engine.New(client.StartTurn, apiKey, catalog...), model, nil
+	return openai.NewClient(base.JoinPath("responses").String(), apiKey), model, nil
 }

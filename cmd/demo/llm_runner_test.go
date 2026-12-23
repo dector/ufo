@@ -54,11 +54,11 @@ func TestLlmRunnerUsesSessionModelAndConversationPrompt(t *testing.T) {
 	if err := os.WriteFile(path, []byte(env), 0600); err != nil {
 		t.Fatal(err)
 	}
-	runner, model, err := loadLlmRunner(path)
+	client, model, err := loadOpenAIClient(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

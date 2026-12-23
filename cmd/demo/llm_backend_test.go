@@ -10,10 +10,15 @@ import (
 	"testing"
 
 	"ufo"
-	"ufo/internal/engine"
 	"ufo/pkg/ai"
 	"ufo/pkg/tools"
 )
+
+type modelBackendFunc func(ai.Request) (ai.Turn, error)
+
+func (f modelBackendFunc) StartTurn(req ai.Request) (ai.Turn, error) {
+	return f(req)
+}
 
 type modelTurnFunc func(context.Context, []ai.ToolResult, func(string)) (ai.Completion, error)
 
@@ -56,8 +61,7 @@ func TestLlmRunnerWithInjectedBackend(t *testing.T) {
 			}
 		}), nil
 	}
-	runner := engine.New(start, "", tool)
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(modelBackendFunc(start), tool).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

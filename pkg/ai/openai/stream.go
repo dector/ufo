@@ -44,6 +44,11 @@ func NewClient(endpoint, apiKey string) Client {
 	return Client{endpoint: endpoint, apiKey: apiKey}
 }
 
+// FormatErrorText sanitizes error details and redacts the client's API key.
+func (c Client) FormatErrorText(text string, maxRunes int) string {
+	return errtext.Safe(text, c.apiKey, maxRunes)
+}
+
 // Turn owns the Responses request and replay state for one model/tool loop.
 // Stream one reply at a time.
 type Turn struct {

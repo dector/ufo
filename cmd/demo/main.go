@@ -27,7 +27,7 @@ const (
 )
 
 func main() {
-	real := flag.Bool("real", false, "use LlmRunner with .env.local")
+	real := flag.Bool("real", false, "use the model backend configured in .env.local")
 	flag.Parse()
 	if err := runDemo(context.Background(), os.Stdin, os.Stdout, *real); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)
@@ -39,13 +39,14 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if !real {
 		return runChat(ctx, in, out)
 	}
-	read, listFiles := tools.Read(), tools.ListFiles()
-	runner, model, err := loadLlmRunner(".env.local", read, listFiles)
+	client, model, err := loadOpenAIClient(".env.local")
 	if err != nil {
 		return err
 	}
+	read, listFiles := tools.Read(), tools.ListFiles()
+	builder := ufo.NewBuilder().WithModelBackend(client, read, listFiles)
 	fmt.Fprintln(out, "Host Read and ListFiles are enabled. File contents and directory listings may be sent to the model provider and saved in the transcript.")
-	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model, read, listFiles), "LLM demo", "LLM", true)
+	return runChatWithBuilder(ctx, in, out, builder, llmSessionOptions(model, read, listFiles), "LLM demo", "LLM", true)
 }
 
 func llmSessionOptions(model ufo.Model, selection ...tools.Tool) ufo.SessionOptions {
@@ -57,11 +58,12 @@ func llmSessionOptions(model ufo.Model, selection ...tools.Tool) ufo.SessionOpti
 }
 
 func runChat(ctx context.Context, in io.Reader, out io.Writer) error {
-	return runChatWithRunner(ctx, in, out, echoRunner{}, ufo.SessionOptions{}, "Shuffled echo demo", "Echo", false)
+	builder := ufo.NewBuilder().WithRunner(echoRunner{})
+	return runChatWithBuilder(ctx, in, out, builder, ufo.SessionOptions{}, "Shuffled echo demo", "Echo", false)
 }
 
-func runChatWithRunner(ctx context.Context, in io.Reader, out io.Writer, runner ufo.Runner, options ufo.SessionOptions, title, replyLabel string, real bool) error {
-	harness, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
+func runChatWithBuilder(ctx context.Context, in io.Reader, out io.Writer, builder ufo.HarnessBuilder, options ufo.SessionOptions, title, replyLabel string, real bool) error {
+	harness, err := builder.WithInMemoryStore().Build()
 	if err != nil {
 		return err
 	}

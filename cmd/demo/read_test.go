@@ -9,19 +9,38 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"ufo"
-	"ufo/internal/engine"
 	"ufo/pkg/ai/openai"
 	"ufo/pkg/tools"
 )
 
 func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	const contents = "fixture: blue lantern\r\nutf-8: café\n"
-	const callID = "call_read"
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("fixture.txt", []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkReadRoundTrip(t, "fixture.txt", "test-key", ufo.ToolCallSucceeded, func(output string) bool {
+		return output == contents
+	})
+}
+
+func TestDefaultRunnerRedactsAPIKeyFromToolErrors(t *testing.T) {
+	const apiKey = "fixture-secret-key"
+	t.Chdir(t.TempDir())
+	checkReadRoundTrip(t, "missing-"+apiKey, apiKey, ufo.ToolCallFailed, func(output string) bool {
+		return strings.HasPrefix(output, "Failed: ") && strings.Contains(output, "missing-[redacted]") && !strings.Contains(output, apiKey)
+	})
+}
+
+func checkReadRoundTrip(t *testing.T, path, apiKey string, status ufo.ToolCallStatus, wantOutput func(string) bool) {
+	t.Helper()
+	const callID = "call_read"
+	args, err := json.Marshal(map[string]string{"path": path})
+	if err != nil {
 		t.Fatal(err)
 	}
 	read := tools.Read()
@@ -51,12 +70,12 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch len(request.Input) {
 		case 1:
-			fmt.Fprintf(w, `data: {"type":"response.completed","response":{"output":[{"type":"function_call","id":"fc_read","call_id":%q,"name":"Read","arguments":"{\"path\":\"fixture.txt\"}"}]}}`+"\n\n", callID)
+			fmt.Fprintf(w, `data: {"type":"response.completed","response":{"output":[{"type":"function_call","id":"fc_read","call_id":%q,"name":"Read","arguments":%q}]}}`+"\n\n", callID, args)
 		case 3:
 			call, result := request.Input[1], request.Input[2]
 			if call.Type != "function_call" || call.CallID != callID ||
-				result.Type != "function_call_output" || result.CallID != callID || result.Output != contents {
-				t.Errorf("follow-up input = %+v; want call %q and its exact file contents %q", request.Input, callID, contents)
+				result.Type != "function_call_output" || result.CallID != callID || !wantOutput(result.Output) {
+				t.Errorf("follow-up input = %+v; want call %q and its expected output", request.Input, callID)
 			}
 			fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}]}}`+"\n\n")
 		default:
@@ -66,8 +85,8 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 
-	runner := engine.New(openai.NewClient(backend.URL, "test").StartTurn, "test", read)
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
+	client := openai.NewClient(backend.URL, apiKey)
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client, read).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +113,10 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 		t.Fatalf("saved call = %+v; want call %q", history[0].Steps[0], callID)
 	}
 	result, ok := history[0].Steps[1].(ufo.ToolResultStep)
-	if !ok || result.Status != ufo.ToolCallSucceeded || result.CallID != callID || string(result.Output) != contents {
-		t.Fatalf("saved result = %+v; want a successful result for %q with exact file contents", history[0].Steps[1], callID)
+	if !ok || result.Status != status || result.CallID != callID || !wantOutput(string(result.Output)) {
+		t.Fatalf("saved result = %+v; want %s result for %q with expected output", history[0].Steps[1], status, callID)
+	}
+	if status == ufo.ToolCallFailed && !wantOutput(result.Summary) {
+		t.Errorf("saved error summary = %q, want redacted error", result.Summary)
 	}
 }

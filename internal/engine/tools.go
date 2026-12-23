@@ -43,7 +43,7 @@ func (r Runner) runTool(ctx context.Context, tool tools.Tool, call harness.ToolC
 	result := harness.ToolResultStep{CallID: call.ID, Status: harness.ToolCallSucceeded}
 	if err != nil {
 		result.Status = harness.ToolCallFailed
-		result.Summary = "Failed: " + errtext.Safe(err.Error(), r.redactSecret, 400)
+		result.Summary = "Failed: " + r.formatToolError(err.Error())
 		output = result.Summary
 	} else {
 		result.Summary = fmt.Sprintf("Returned %d bytes", len(output))
@@ -53,4 +53,13 @@ func (r Runner) runTool(ctx context.Context, tool tools.Tool, call harness.ToolC
 		return "", err
 	}
 	return output, nil
+}
+
+func (r Runner) formatToolError(text string) string {
+	const maxRunes = 400
+	// The backend can redact its credentials without exposing them to the engine.
+	if formatter, ok := r.backend.(interface{ FormatErrorText(string, int) string }); ok {
+		return formatter.FormatErrorText(text, maxRunes)
+	}
+	return errtext.Safe(text, "", maxRunes)
 }

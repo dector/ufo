@@ -106,7 +106,7 @@ func (b *builder) Build() (Harness, error) {
 		if runner != nil {
 			return nil, errors.New("ufo: builder cannot use both a model backend and a custom runner")
 		}
-		runner = engine.New(b.backend.StartTurn, "", b.toolCatalog...)
+		runner = engine.New(b.backend, b.toolCatalog...)
 	}
 	return b.inner.WithRunner(runner).Build()
 }

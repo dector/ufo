@@ -13,26 +13,21 @@ import (
 
 const maxLlmToolCalls = 8
 
-// StartTurn prepares a model turn with its own continuation state.
-type StartTurn func(ai.Request) (ai.Turn, error)
-
 // Runner runs the model/tool loop for a harness.
 type Runner struct {
-	startTurn    StartTurn
-	redactSecret string
+	backend      ai.Backend
 	toolRegistry map[tools.ToolID]tools.Tool
 }
 
 var _ harness.EventRunner = Runner{}
 
-// New creates a runner with the given backend and tool catalog. redactSecret,
-// if set, is removed from tool errors before they enter the transcript.
-func New(startTurn StartTurn, redactSecret string, catalog ...tools.Tool) Runner {
+// New creates a runner with the given backend and tool catalog.
+func New(backend ai.Backend, catalog ...tools.Tool) Runner {
 	registry := make(map[tools.ToolID]tools.Tool, len(catalog))
 	for _, tool := range catalog {
 		registry[tool.ID] = tool
 	}
-	return Runner{startTurn: startTurn, redactSecret: redactSecret, toolRegistry: registry}
+	return Runner{backend: backend, toolRegistry: registry}
 }
 
 func (r Runner) Run(ctx context.Context, conversationID, input string, history []harness.HistoryTurn) (harness.RunResult, error) {
@@ -75,10 +70,10 @@ func (r Runner) RunWithEvents(ctx context.Context, _ string, input string, histo
 	}
 	request.Messages = append(request.Messages, ai.Message{Role: "user", Text: input})
 
-	if r.startTurn == nil {
+	if r.backend == nil {
 		return harness.AssistantStep{}, errors.New("LLM runner has no model backend")
 	}
-	turn, err := r.startTurn(request)
+	turn, err := r.backend.StartTurn(request)
 	if err != nil {
 		return harness.AssistantStep{}, err
 	}
