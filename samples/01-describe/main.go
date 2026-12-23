@@ -9,6 +9,7 @@ import (
 	"github.com/dector/ufo/pkg/ai/openai"
 	ufo "github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools/builtin"
+	. "github.com/dector/ufo/samples/internal/util"
 )
 
 // 1. Set the API endpoint, credentials, and model settings.
@@ -24,26 +25,18 @@ List the repository root and read relevant source or documentation. Stay inside 
 
 func main() {
 	log.SetFlags(0)
-	if err := describe(context.Background()); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func describe(ctx context.Context) error {
 	if responsesURL == "<responses URL>" || apiKey == "<api key>" {
-		return fmt.Errorf("set responsesURL and apiKey in samples/01-describe/main.go first")
+		log.Fatal("set responsesURL and apiKey in samples/01-describe/main.go first")
 	}
+	ctx := context.Background()
 
 	// 2. Build the harness with an in-memory store and register the tools it can run.
 	// These read-only tools are not sandboxed. Use only in a trusted checkout.
 	tools := ufo.Tools(builtin.Ls(), builtin.Read())
-	harness, err := ufo.NewBuilder().
+	harness := Must(ufo.NewBuilder().
 		WithInMemoryStore().
 		WithModelBackend(openai.NewClient(responsesURL, apiKey), tools...).
-		Build()
-	if err != nil {
-		return err
-	}
+		Build())
 	defer harness.Close(ctx)
 
 	// 3. Open a conversation in the current directory and select which registered
@@ -53,20 +46,10 @@ func describe(ctx context.Context) error {
 		Tools:   tools,
 		Workdir: ".",
 	})
-	conversation, err := session.ConversationBuilder().Build(ctx)
-	if err != nil {
-		return err
-	}
+	conversation := Must(session.ConversationBuilder().Build(ctx))
 
 	// 4. Submit one prompt, wait for the assistant's reply, and print it.
-	turn, err := conversation.DefaultThread().TrySubmit(ctx, prompt).Turn()
-	if err != nil {
-		return err
-	}
-	reply, err := turn.Wait(ctx)
-	if err != nil {
-		return err
-	}
+	turn := Must(conversation.DefaultThread().TrySubmit(ctx, prompt).Turn())
+	reply := Must(turn.Wait(ctx))
 	fmt.Println(reply)
-	return nil
 }
