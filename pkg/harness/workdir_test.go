@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 func TestConversationWorkdirSurvivesReopening(t *testing.T) {

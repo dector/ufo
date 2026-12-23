@@ -7,9 +7,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ufo/internal/uid"
-	"ufo/pkg/harness"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/internal/uid"
+	"github.com/dector/ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 // NewHarness returns a logging harness that completes turns immediately without storing them.

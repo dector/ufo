@@ -6,9 +6,9 @@ import (
 	"errors"
 	"strings"
 
-	"ufo/pkg/ai"
-	"ufo/pkg/harness/internal/core"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 const maxLlmToolCalls = 8

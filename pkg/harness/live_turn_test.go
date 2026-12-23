@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 type streamingRunnerFunc func(save func(ufo.TurnStep) error) (ufo.AssistantStep, error)

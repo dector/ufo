@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"ufo/pkg/ai/openai"
-	"ufo/pkg/harness"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/ai/openai"
+	"github.com/dector/ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {

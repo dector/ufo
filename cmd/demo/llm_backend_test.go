@@ -9,9 +9,9 @@ import (
 	"slices"
 	"testing"
 
-	"ufo/pkg/ai"
-	"ufo/pkg/harness"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 type modelBackendFunc func(ai.Request) (ai.Turn, error)

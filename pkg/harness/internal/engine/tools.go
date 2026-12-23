@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"ufo/internal/errtext"
-	"ufo/pkg/ai"
-	"ufo/pkg/harness/internal/core"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/internal/errtext"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string]tools.Tool, error) {

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/pkg/harness/internal/core"
 )
 
 type entryPayload struct {

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"ufo/pkg/harness"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 type chatState uint8

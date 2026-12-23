@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 func TestStoreProviderReceivesBuildMode(t *testing.T) {

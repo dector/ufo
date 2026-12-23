@@ -4,7 +4,7 @@ package openai
 import (
 	"fmt"
 
-	"ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/ai"
 )
 
 // EncodeResponsesTool encodes a tool definition as an OpenAI Responses function declaration.

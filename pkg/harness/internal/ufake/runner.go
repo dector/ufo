@@ -3,7 +3,7 @@ package ufake
 import (
 	"context"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 // NewRunner returns a runner that answers every turn with reply.

@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 type eventRunnerFunc func(func(ufo.TurnStep) error, ufo.ProgressReporter) (ufo.AssistantStep, error)

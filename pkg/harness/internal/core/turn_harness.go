@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"ufo/internal/workdir"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 type turnHarness struct {

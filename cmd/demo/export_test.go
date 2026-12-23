@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 func TestChatExport(t *testing.T) {

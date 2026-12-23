@@ -34,8 +34,8 @@ There is no line range, tilde expansion, or sandbox. A working directory is a st
 
 ```go
 import (
-    "ufo/pkg/harness"
-    "ufo/pkg/tools"
+    "github.com/dector/ufo/pkg/harness"
+    "github.com/dector/ufo/pkg/tools"
 )
 
 // Register Read with the default runner, then select it for the session.

@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"ufo/internal/errtext"
-	"ufo/pkg/ai"
+	"github.com/dector/ufo/internal/errtext"
+	"github.com/dector/ufo/pkg/ai"
 )
 
 const (

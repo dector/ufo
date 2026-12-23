@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"ufo/internal/uid"
-	"ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/internal/uid"
+	"github.com/dector/ufo/pkg/harness/internal/core"
 )
 
 func TestThreadHistoryFollowsParentLinks(t *testing.T) {

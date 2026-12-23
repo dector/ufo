@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"ufo/pkg/ai"
-	"ufo/pkg/ai/openai"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/ai/openai"
 )
 
 func TestNextIterBreakClosesStreamWithoutAdvancingReplay(t *testing.T) {

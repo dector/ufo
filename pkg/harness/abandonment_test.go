@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 func TestConversationAbandonment(t *testing.T) {

@@ -4,10 +4,10 @@ package ufo
 import (
 	"context"
 
-	"ufo/internal/workdir"
-	"ufo/pkg/harness/internal/core"
-	"ufo/pkg/harness/sqlite"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/pkg/harness/sqlite"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 type (

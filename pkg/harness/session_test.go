@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"ufo/pkg/harness"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 func TestConversationSystemPromptSurvivesReopening(t *testing.T) {

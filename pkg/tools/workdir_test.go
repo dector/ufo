@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ufo/internal/workdir"
+	"github.com/dector/ufo/internal/workdir"
 )
 
 func TestBuiltInToolsUseTurnWorkdir(t *testing.T) {

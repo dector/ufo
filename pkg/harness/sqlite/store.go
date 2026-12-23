@@ -11,8 +11,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"ufo/internal/uid"
-	"ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/internal/uid"
+	"github.com/dector/ufo/pkg/harness/internal/core"
 )
 
 //go:embed schema.sql

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"iter"
 
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 // ErrConversationBusy indicates that the conversation already has a turn in progress.

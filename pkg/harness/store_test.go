@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 // TestHistoryKeepsSaveOrderAndSeparatesConversations checks that reading a conversation

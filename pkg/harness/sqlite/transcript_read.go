@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/pkg/harness/internal/core"
 )
 
 // Depth is computed for ordering reads; it is not stored on transcript entries.

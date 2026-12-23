@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 // Model identifies a model and its requested reasoning effort. The runner

@@ -91,9 +91,9 @@
         <text class="label" x="351" y="281">ufo/pkg/harness/sqlite</text>
         <text x="351" y="303">SQLite implementation</text>
       </svg>
-      <figcaption>Import <code>ufo</code> for the public API. A writable harness needs a store and either a model backend or a custom runner, not both. A read-only harness needs only a store. The fakes are available only inside the repository.</figcaption>
+      <figcaption>Import <code>github.com/dector/ufo/pkg/harness</code> for the public API. A writable harness needs a store and either a model backend or a custom runner, not both. A read-only harness needs only a store. The fakes are available only inside the repository.</figcaption>
     </figure>
-    <p>UFO’s default runner lives in <code>internal/engine</code> and runs the model/tool loop. <code>ufo/pkg/ai</code> defines the backend interface and provider-neutral types. <code>ufo/pkg/ai/openai</code> handles the Responses wire format and streaming. Built-in tool definitions and handlers live in <code>ufo/pkg/tools</code>.</p>
+    <p>UFO’s default runner lives in <code>internal/engine</code> and runs the model/tool loop. <code>github.com/dector/ufo/pkg/ai</code> defines the backend interface and provider-neutral types. <code>github.com/dector/ufo/pkg/ai/openai</code> handles the Responses wire format and streaming. Built-in tool definitions and handlers live in <code>github.com/dector/ufo/pkg/tools</code>.</p>
   </section>
 
   <section id="sessions">
@@ -118,7 +118,7 @@ thread := conversation.DefaultThread()</code></pre>
   <section id="tools">
     <h2>Tool selection and execution</h2>
     <p>Pass tool implementations to <code>WithModelBackend</code> to register them in the default runner’s catalog. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host</code>), <code>ListFiles</code> (<code>ufo:listfiles+host</code>), and <code>Bash</code> (<code>ufo:bash+host</code>).</p>
-    <pre><code>read, listFiles := tools.Read(), tools.ListFiles() <span class="go-comment">// import "ufo/pkg/tools"</span>
+    <pre><code>read, listFiles := tools.Read(), tools.ListFiles() <span class="go-comment">// import "github.com/dector/ufo/pkg/tools"</span>
 h, err := ufo.NewBuilder().WithInMemoryStore().
     WithModelBackend(client, read, listFiles).Build()
 <span class="go-comment">// After checking err:</span>
@@ -279,7 +279,7 @@ turn, err := thread.TrySubmit(ctx, text).LiveTurn()
   <section id="quickstart">
     <h2>Quickstart</h2>
     <h3>Build a harness with the default runner</h3>
-    <p>Import <code>ufo</code> and <code>ufo/pkg/ai/openai</code>. Pass your full Responses endpoint URL (including <code>/responses</code>) and API key to the client. This example registers no tools.</p>
+    <p>Import <code>github.com/dector/ufo/pkg/harness</code> and <code>github.com/dector/ufo/pkg/ai/openai</code>. Pass your full Responses endpoint URL (including <code>/responses</code>) and API key to the client. This example registers no tools.</p>
     <pre><code>client := openai.NewClient(endpoint, apiKey)
 h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client).Build()
 <span class="go-comment">// After checking err:</span>
@@ -385,7 +385,7 @@ REASONING=medium</code></pre>
 <span class="go-keyword">import</span> (
     <span class="go-string">"context"</span>
 
-    <span class="go-string">"ufo"</span>
+    <span class="go-string">"github.com/dector/ufo/pkg/harness"</span>
 )
 
 <span class="go-keyword">type</span> echoRunner <span class="go-keyword">struct</span>{}

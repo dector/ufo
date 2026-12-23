@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"ufo/internal/workdir"
-	"ufo/pkg/ai"
+	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/ai"
 )
 
 // ToolID identifies a particular implementation independently of its model-facing name.

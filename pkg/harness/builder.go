@@ -4,10 +4,10 @@ import (
 	"errors"
 	"slices"
 
-	"ufo/pkg/ai"
-	"ufo/pkg/harness/internal/core"
-	"ufo/pkg/harness/internal/engine"
-	"ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/harness/internal/core"
+	"github.com/dector/ufo/pkg/harness/internal/engine"
+	"github.com/dector/ufo/pkg/tools"
 )
 
 // HarnessBuilder configures a harness and opens its store at build time.

@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"ufo/pkg/ai/openai"
-	"ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/ai/openai"
+	"github.com/dector/ufo/pkg/harness"
 )
 
 func loadOpenAIClient(path string) (openai.Client, ufo.Model, error) {

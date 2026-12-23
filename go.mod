@@ -1,4 +1,4 @@
-module ufo
+module github.com/dector/ufo
 
 go 1.27.1
 
