@@ -1,6 +1,6 @@
 # Edit
 
-`Edit` replaces exactly one occurrence of text in an existing regular file on Unix. Its internal ID is `ufo:edit+host`; the model calls it `Edit`.
+`Edit` replaces exactly one occurrence of text in an existing regular file or explicitly creates a new file. Its internal ID is `ufo:edit+host`; the model calls it `Edit`.
 
 ## Try it in the demo
 
@@ -19,15 +19,30 @@ Type `/new`, then ask the model to use `Edit` on the printed path. After exiting
 
 ## Input and output
 
+`path` is an absolute host path or a path relative to the [effective working directory](../arch.html#tool-workdir).
+
+### Replace (default)
+
+Omit `mode` or set it to `"replace"`.
+
 ```json
 {"path":"./notes.txt","old_text":"blue","new_text":"green"}
 ```
 
-- `path` is an absolute host path or a path relative to the [effective working directory](../arch.html#tool-workdir). The target must already exist and must be a regular file, not a symlink.
+- Replacement is supported on Unix. The target must already exist and must be a regular file, not a symlink.
 - `old_text` must be non-empty and match exactly once. Whitespace and line endings matter, and overlapping matches count. If there are zero or multiple matches, `Edit` reports why and leaves the file unchanged.
 - `new_text` replaces the match. Use an empty string to delete it. Text outside the match is preserved byte for byte.
 
-On success, `Edit` reports that it replaced one match without echoing the file contents.
+### Create
+
+```json
+{"path":"./notes.txt","mode":"create","new_text":"First draft\n"}
+```
+
+- Omit `old_text`. `new_text` becomes the entire file contents; use an empty string for an empty file.
+- The parent directory must already exist and support hard links. `Edit` never overwrites an existing path, including a symlink.
+
+On success, `Edit` reports whether it replaced a match or created a file, without echoing the contents.
 
 To use it in Go, register `tools.Edit()` with `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
 

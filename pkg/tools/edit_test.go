@@ -61,6 +61,86 @@ func TestEditDoesNotCreateMissingFile(t *testing.T) {
 	}
 }
 
+func TestEditCreateWritesNewFile(t *testing.T) {
+	for _, tc := range []struct{ name, text string }{
+		{"text", "café\r\nno trailing newline"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ctx := workdir.WithContext(t.Context(), dir)
+			if _, err := Edit().Run(ctx, createEditArgs(t, "new.txt", tc.text)); err != nil {
+				t.Fatalf("Edit create: %v", err)
+			}
+			assertEditContents(t, filepath.Join(dir, "new.txt"), tc.text)
+		})
+	}
+}
+
+func TestEditCreateDoesNotOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	path := editFixture(t, dir, "original")
+	link := filepath.Join(dir, "dangling-link")
+	target := filepath.Join(dir, "missing.txt")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	edit := Edit()
+	for _, dest := range []string{path, link} {
+		if _, err := edit.Run(t.Context(), createEditArgs(t, dest, "replacement")); !errors.Is(err, fs.ErrExist) {
+			t.Errorf("Edit create %q = %v; want an already-exists error", dest, err)
+		}
+	}
+	assertEditContents(t, path, "original")
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Errorf("Readlink after Edit = %q, %v; want %q", got, err, target)
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Lstat of symlink target after Edit = %v; want a missing file", err)
+	}
+}
+
+func TestEditCreateRequiresExistingParent(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "missing")
+	args := createEditArgs(t, filepath.Join(parent, "new.txt"), "contents")
+	if _, err := Edit().Run(t.Context(), args); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Edit create = %v; want a missing-parent error", err)
+	}
+	if _, err := os.Lstat(parent); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Lstat of parent after Edit = %v; want a missing directory", err)
+	}
+}
+
+func TestEditRejectsInvalidCreateArguments(t *testing.T) {
+	dir := t.TempDir()
+	ctx := workdir.WithContext(t.Context(), dir)
+	edit := Edit()
+	for _, args := range []string{
+		`{"path":"new.txt","mode":"create","old_text":"","new_text":"contents"}`,
+		`{"path":"new.txt","mode":"create","old_text":null,"new_text":"contents"}`,
+		`{"path":"new.txt","mode":"create"}`,
+		`{"path":"new.txt","mode":"create","new_text":null}`,
+		`{"path":"new.txt","mode":"upsert","new_text":"contents"}`,
+		`{"path":"new.txt","mode":null,"new_text":"contents"}`,
+	} {
+		if _, err := edit.Run(ctx, json.RawMessage(args)); err == nil {
+			t.Errorf("Edit(%s) succeeded; want an argument error", args)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "new.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Lstat after invalid calls = %v; want a missing file", err)
+	}
+}
+
+func createEditArgs(t *testing.T, path, text string) json.RawMessage {
+	t.Helper()
+	args, err := json.Marshal(map[string]string{"path": path, "mode": "create", "new_text": text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return args
+}
+
 func TestEditUsesEffectiveWorkdir(t *testing.T) {
 	fallback := t.TempDir()
 	override := t.TempDir()
