@@ -1,10 +1,11 @@
-// Package builtin provides constructors for UFO's built-in host tools.
-// These tools are not sandboxed.
+// Package builtin provides constructors for UFO's built-in tools.
+// Host filesystem and shell tools are not sandboxed.
 package builtin
 
 import (
 	"github.com/dector/ufo/pkg/tools"
 	"github.com/dector/ufo/pkg/tools/bash"
+	"github.com/dector/ufo/pkg/tools/codemode"
 	"github.com/dector/ufo/pkg/tools/edit"
 	"github.com/dector/ufo/pkg/tools/listfiles"
 	"github.com/dector/ufo/pkg/tools/read"
@@ -21,3 +22,6 @@ func Edit() tools.Tool { return edit.New() }
 
 // Bash creates a tool that runs non-interactive Bash commands.
 func Bash() tools.Tool { return bash.New() }
+
+// CodeModeSandbox creates a sandboxed JavaScript tool with host logging.
+func CodeModeSandbox() tools.Tool { return codemode.New() }

@@ -3,6 +3,7 @@ module github.com/dector/ufo
 go 1.27.1
 
 require (
+	github.com/MoeForge/moejs v0.2.0-alpha.1
 	github.com/dector/kdly v0.0.0-20261213085454-19c2a92adb68
 	github.com/matoous/go-nanoid/v2 v2.1.0
 	golang.org/x/term v0.47.0
@@ -10,6 +11,7 @@ require (
 )
 
 require (
+	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
