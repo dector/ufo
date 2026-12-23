@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"ufo"
+	"ufo/internal/engine"
 	"ufo/pkg/ai/openai"
 	"ufo/pkg/tools"
 )
@@ -65,11 +66,7 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	t.Cleanup(backend.Close)
 
 	read := tools.Read()
-	runner := LlmRunner{
-		startTurn:    openAIStarter(openai.NewClient(backend.URL, "test")),
-		apiKey:       "test",
-		toolRegistry: map[tools.ToolID]tools.Tool{read.ID: read},
-	}
+	runner := engine.New(openAIStarter(openai.NewClient(backend.URL, "test")), "test", read)
 	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
 	if err != nil {
 		t.Fatal(err)

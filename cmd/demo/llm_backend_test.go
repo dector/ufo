@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"ufo"
+	"ufo/internal/engine"
 	"ufo/pkg/ai"
 	"ufo/pkg/tools"
 )
@@ -31,33 +32,31 @@ func TestLlmRunnerWithInjectedBackend(t *testing.T) {
 	}
 	tool := tools.ListFiles()
 	const callID = "list-1"
-	runner := LlmRunner{
-		toolRegistry: map[tools.ToolID]tools.Tool{tool.ID: tool},
-		startTurn: func(req ai.Request) (modelTurn, error) {
-			if len(req.Tools) != 1 || req.Tools[0].Name != tool.Name {
-				t.Errorf("offered tools = %+v, want %s", req.Tools, tool.Name)
-			}
-			step := 0
-			return modelTurnFunc(func(_ context.Context, results []ai.ToolResult, _ func(string)) (ai.Completion, error) {
-				step++
-				switch step {
-				case 1:
-					if len(results) != 0 {
-						t.Errorf("initial results = %+v, want none", results)
-					}
-					return ai.Completion{ToolCalls: []ai.ToolCall{{ID: callID, Name: tool.Name, Arguments: args}}}, nil
-				case 2:
-					want := []ai.ToolResult{{CallID: callID, Output: `["fixture.txt"]`}}
-					if !slices.Equal(results, want) {
-						t.Errorf("tool results = %+v, want %+v", results, want)
-					}
-					return ai.Completion{Text: "done"}, nil
-				default:
-					return ai.Completion{}, errors.New("unexpected third model call")
+	start := func(req ai.Request) (engine.ModelTurn, error) {
+		if len(req.Tools) != 1 || req.Tools[0].Name != tool.Name {
+			t.Errorf("offered tools = %+v, want %s", req.Tools, tool.Name)
+		}
+		step := 0
+		return modelTurnFunc(func(_ context.Context, results []ai.ToolResult, _ func(string)) (ai.Completion, error) {
+			step++
+			switch step {
+			case 1:
+				if len(results) != 0 {
+					t.Errorf("initial results = %+v, want none", results)
 				}
-			}), nil
-		},
+				return ai.Completion{ToolCalls: []ai.ToolCall{{ID: callID, Name: tool.Name, Arguments: args}}}, nil
+			case 2:
+				want := []ai.ToolResult{{CallID: callID, Output: `["fixture.txt"]`}}
+				if !slices.Equal(results, want) {
+					t.Errorf("tool results = %+v, want %+v", results, want)
+				}
+				return ai.Completion{Text: "done"}, nil
+			default:
+				return ai.Completion{}, errors.New("unexpected third model call")
+			}
+		}), nil
 	}
+	runner := engine.New(start, "", tool)
 	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
 	if err != nil {
 		t.Fatal(err)

@@ -1,17 +1,17 @@
-package main
+package engine
 
 import (
 	"context"
 	"fmt"
 	"strings"
 
-	"ufo"
 	"ufo/internal/errtext"
 	"ufo/pkg/ai"
+	"ufo/pkg/harness"
 	"ufo/pkg/tools"
 )
 
-func (r LlmRunner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string]tools.Tool, error) {
+func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string]tools.Tool, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -38,7 +38,7 @@ func (r LlmRunner) selectTools(ids []tools.ToolID, request *ai.Request) (map[str
 	return selected, nil
 }
 
-func (r LlmRunner) runTool(ctx context.Context, tool tools.Tool, call ufo.ToolCall, save func(ufo.TurnStep) error, progress ufo.ProgressReporter) (string, error) {
+func (r Runner) runTool(ctx context.Context, tool tools.Tool, call harness.ToolCall, save func(harness.TurnStep) error, progress harness.ProgressReporter) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -49,10 +49,10 @@ func (r LlmRunner) runTool(ctx context.Context, tool tools.Tool, call ufo.ToolCa
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ctxErr
 	}
-	result := ufo.ToolResultStep{CallID: call.ID, Status: ufo.ToolCallSucceeded}
+	result := harness.ToolResultStep{CallID: call.ID, Status: harness.ToolCallSucceeded}
 	if err != nil {
-		result.Status = ufo.ToolCallFailed
-		result.Summary = "Failed: " + errtext.Safe(err.Error(), r.apiKey, 400)
+		result.Status = harness.ToolCallFailed
+		result.Summary = "Failed: " + errtext.Safe(err.Error(), r.redactSecret, 400)
 		output = result.Summary
 	} else if tool.Name == "Read" {
 		result.Summary = fmt.Sprintf("Read %d bytes", len(output))

@@ -39,12 +39,11 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if !real {
 		return runChat(ctx, in, out)
 	}
-	runner, model, err := loadLlmRunner(".env.local")
+	read, listFiles := tools.Read(), tools.ListFiles()
+	runner, model, err := loadLlmRunner(".env.local", read, listFiles)
 	if err != nil {
 		return err
 	}
-	read, listFiles := tools.Read(), tools.ListFiles()
-	runner.toolRegistry = map[tools.ToolID]tools.Tool{read.ID: read, listFiles.ID: listFiles}
 	fmt.Fprintln(out, "Host Read and ListFiles are enabled. File contents and directory listings may be sent to the model provider and saved in the transcript.")
 	return runChatWithRunner(ctx, in, out, runner, llmSessionOptions(model, read, listFiles), "LLM demo", "LLM", true)
 }
