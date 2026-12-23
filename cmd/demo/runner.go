@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"ufo"
+	"ufo/pkg/harness"
 )
 
 const replaySeed = 42

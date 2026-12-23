@@ -12,7 +12,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"ufo/internal/uid"
-	"ufo/pkg/harness"
+	"ufo/pkg/harness/internal/core"
 )
 
 //go:embed schema.sql
@@ -22,20 +22,20 @@ type sqliteStore struct {
 	db *sql.DB
 }
 
-var _ harness.PartsStore = (*sqliteStore)(nil)
+var _ core.PartsStore = (*sqliteStore)(nil)
 
 // Store is a store backed by SQLite. Call Close when done using it.
 type Store interface {
-	harness.Store
-	harness.AbandonmentStore
+	core.Store
+	core.AbandonmentStore
 	Close() error
 }
 
 // ReadOnlyStore reads conversations and completed history from an existing SQLite database.
 // Call Close when done using it.
 type ReadOnlyStore interface {
-	harness.HistoryStore
-	harness.ConversationLookupStore
+	core.HistoryStore
+	core.ConversationLookupStore
 	Close() error
 }
 
@@ -61,15 +61,15 @@ type readOnlyStore struct {
 	store *sqliteStore
 }
 
-func (s readOnlyStore) History(ctx context.Context, threadUID string) ([]harness.HistoryTurn, error) {
+func (s readOnlyStore) History(ctx context.Context, threadUID string) ([]core.HistoryTurn, error) {
 	return s.store.History(ctx, threadUID)
 }
 
-func (s readOnlyStore) SystemMessages(ctx context.Context, threadUID string) ([]harness.SystemMessage, error) {
+func (s readOnlyStore) SystemMessages(ctx context.Context, threadUID string) ([]core.SystemMessage, error) {
 	return s.store.SystemMessages(ctx, threadUID)
 }
 
-func (s readOnlyStore) LookupConversation(ctx context.Context, uid string) (harness.ConversationInfo, error) {
+func (s readOnlyStore) LookupConversation(ctx context.Context, uid string) (core.ConversationInfo, error) {
 	return s.store.LookupConversation(ctx, uid)
 }
 

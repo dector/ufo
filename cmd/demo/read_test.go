@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"ufo"
 	"ufo/pkg/ai/openai"
+	"ufo/pkg/harness"
 	"ufo/pkg/tools"
 )
 

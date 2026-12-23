@@ -7,45 +7,45 @@ import (
 	"errors"
 	"fmt"
 
-	"ufo/pkg/harness"
+	"ufo/pkg/harness/internal/core"
 )
 
 type entryPayload struct {
-	Text    string                 `json:"text,omitempty"`
-	Base    string                 `json:"base,omitempty"`
-	Status  harness.ToolCallStatus `json:"status,omitempty"`
-	Summary string                 `json:"summary,omitempty"`
-	Output  []byte                 `json:"output,omitempty"`
+	Text    string              `json:"text,omitempty"`
+	Base    string              `json:"base,omitempty"`
+	Status  core.ToolCallStatus `json:"status,omitempty"`
+	Summary string              `json:"summary,omitempty"`
+	Output  []byte              `json:"output,omitempty"`
 }
 
-func (s *sqliteStore) LookupConversation(ctx context.Context, uid string) (harness.ConversationInfo, error) {
-	var info harness.ConversationInfo
+func (s *sqliteStore) LookupConversation(ctx context.Context, uid string) (core.ConversationInfo, error) {
+	var info core.ConversationInfo
 	var toolIDs string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT t.uid, c.model_provider, c.model_id, c.model_effort, c.tool_ids
 		FROM conversations c JOIN threads t ON t.conversation_uid = c.uid AND t.is_default = 1
 		WHERE c.uid = ?`, uid).Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort, &toolIDs)
 	if errors.Is(err, sql.ErrNoRows) {
-		return harness.ConversationInfo{}, harness.ErrConversationNotFound
+		return core.ConversationInfo{}, core.ErrConversationNotFound
 	}
 	if err != nil {
-		return harness.ConversationInfo{}, err
+		return core.ConversationInfo{}, err
 	}
 	if err := json.Unmarshal([]byte(toolIDs), &info.ToolIDs); err != nil {
-		return harness.ConversationInfo{}, fmt.Errorf("decode conversation tool IDs: %w", err)
+		return core.ConversationInfo{}, fmt.Errorf("decode conversation tool IDs: %w", err)
 	}
 	return info, nil
 }
 
-func (s *sqliteStore) CreateConversation(ctx context.Context, options harness.ConversationOptions) (harness.ConversationIDs, error) {
+func (s *sqliteStore) CreateConversation(ctx context.Context, options core.ConversationOptions) (core.ConversationIDs, error) {
 	// JSON preserves the difference between inheriting (null) and disabling ([]).
 	toolIDs, err := json.Marshal(options.ToolIDs)
 	if err != nil {
-		return harness.ConversationIDs{}, fmt.Errorf("encode conversation tool IDs: %w", err)
+		return core.ConversationIDs{}, fmt.Errorf("encode conversation tool IDs: %w", err)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return harness.ConversationIDs{}, err
+		return core.ConversationIDs{}, err
 	}
 	defer tx.Rollback()
 	conversationID, err := insertUID(func(id string) error {
@@ -56,11 +56,11 @@ func (s *sqliteStore) CreateConversation(ctx context.Context, options harness.Co
 			id, options.Model.Provider, options.Model.ID, options.Model.Effort, string(toolIDs)).Scan(&saved)
 	})
 	if err != nil {
-		return harness.ConversationIDs{}, err
+		return core.ConversationIDs{}, err
 	}
 	root, err := insertEntry(ctx, tx, conversationID, "", "", "system", "", entryPayload{Base: options.SystemPrompt.Text()})
 	if err != nil {
-		return harness.ConversationIDs{}, err
+		return core.ConversationIDs{}, err
 	}
 	threadID, err := insertUID(func(id string) error {
 		var saved string
@@ -69,12 +69,12 @@ func (s *sqliteStore) CreateConversation(ctx context.Context, options harness.Co
 			ON CONFLICT(uid) DO NOTHING RETURNING uid`, id, conversationID, root).Scan(&saved)
 	})
 	if err != nil {
-		return harness.ConversationIDs{}, err
+		return core.ConversationIDs{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return harness.ConversationIDs{}, err
+		return core.ConversationIDs{}, err
 	}
-	return harness.ConversationIDs{ConversationUID: conversationID, ThreadUID: threadID}, nil
+	return core.ConversationIDs{ConversationUID: conversationID, ThreadUID: threadID}, nil
 }
 
 func insertEntry(ctx context.Context, tx *sql.Tx, conversation, parent, turn, kind, call string, payload entryPayload) (string, error) {
@@ -126,7 +126,7 @@ func (w *entryWriter) commit(ctx context.Context) error {
 	return w.tx.Commit()
 }
 
-func (s *sqliteStore) SetSystemPrompt(ctx context.Context, thread string, prompt harness.SystemPrompt) error {
+func (s *sqliteStore) SetSystemPrompt(ctx context.Context, thread string, prompt core.SystemPrompt) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -146,12 +146,12 @@ func (s *sqliteStore) AcceptTurn(ctx context.Context, thread, input string) (str
 	return s.saveTurn(ctx, thread, input, "accepted", nil)
 }
 
-func (s *sqliteStore) AppendTurn(ctx context.Context, thread string, turn harness.CompletedTurn) error {
+func (s *sqliteStore) AppendTurn(ctx context.Context, thread string, turn core.CompletedTurn) error {
 	_, err := s.saveTurn(ctx, thread, turn.Input, "completed", turn.Steps)
 	return err
 }
 
-func (s *sqliteStore) saveTurn(ctx context.Context, thread, input, status string, steps []harness.TurnStep) (string, error) {
+func (s *sqliteStore) saveTurn(ctx context.Context, thread, input, status string, steps []core.TurnStep) (string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -182,15 +182,15 @@ func (s *sqliteStore) saveTurn(ctx context.Context, thread, input, status string
 	return turn, nil
 }
 
-func (s *sqliteStore) CompleteTurn(ctx context.Context, turn string, steps []harness.TurnStep) error {
+func (s *sqliteStore) CompleteTurn(ctx context.Context, turn string, steps []core.TurnStep) error {
 	return s.saveSteps(ctx, turn, steps, true)
 }
 
-func (s *sqliteStore) AppendTurnStep(ctx context.Context, turn string, step harness.TurnStep) error {
-	return s.saveSteps(ctx, turn, []harness.TurnStep{step}, false)
+func (s *sqliteStore) AppendTurnStep(ctx context.Context, turn string, step core.TurnStep) error {
+	return s.saveSteps(ctx, turn, []core.TurnStep{step}, false)
 }
 
-func (s *sqliteStore) saveSteps(ctx context.Context, turn string, steps []harness.TurnStep, complete bool) error {
+func (s *sqliteStore) saveSteps(ctx context.Context, turn string, steps []core.TurnStep, complete bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -219,7 +219,7 @@ func (s *sqliteStore) saveSteps(ctx context.Context, turn string, steps []harnes
 	return w.commit(ctx)
 }
 
-func (w *entryWriter) appendSteps(ctx context.Context, turn string, steps []harness.TurnStep) error {
+func (w *entryWriter) appendSteps(ctx context.Context, turn string, steps []core.TurnStep) error {
 	for i, step := range steps {
 		if err := w.appendStep(ctx, turn, step); err != nil {
 			return fmt.Errorf("step %d: %w", i, err)
@@ -228,9 +228,9 @@ func (w *entryWriter) appendSteps(ctx context.Context, turn string, steps []harn
 	return nil
 }
 
-func (w *entryWriter) appendStep(ctx context.Context, turn string, step harness.TurnStep) error {
+func (w *entryWriter) appendStep(ctx context.Context, turn string, step core.TurnStep) error {
 	switch step := step.(type) {
-	case harness.AssistantStep:
+	case core.AssistantStep:
 		if err := w.append(ctx, turn, "assistant", "", entryPayload{Text: step.Text}); err != nil {
 			return err
 		}
@@ -242,15 +242,15 @@ func (w *entryWriter) appendStep(ctx context.Context, turn string, step harness.
 			}
 		}
 		return nil
-	case *harness.AssistantStep:
+	case *core.AssistantStep:
 		if step != nil {
 			return w.appendStep(ctx, turn, *step)
 		}
-	case harness.ToolResultStep:
+	case core.ToolResultStep:
 		return w.append(ctx, turn, "tool_result", step.CallID, entryPayload{
 			Status: step.Status, Summary: step.Summary, Output: step.Output,
 		})
-	case *harness.ToolResultStep:
+	case *core.ToolResultStep:
 		if step != nil {
 			return w.appendStep(ctx, turn, *step)
 		}

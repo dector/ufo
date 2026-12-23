@@ -6,7 +6,7 @@ import (
 
 	"ufo/internal/errtext"
 	"ufo/pkg/ai"
-	"ufo/pkg/harness"
+	"ufo/pkg/harness/internal/core"
 	"ufo/pkg/tools"
 )
 
@@ -29,7 +29,7 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 	return selected, nil
 }
 
-func (r Runner) runTool(ctx context.Context, tool tools.Tool, call harness.ToolCall, save func(harness.TurnStep) error, progress harness.ProgressReporter) (string, error) {
+func (r Runner) runTool(ctx context.Context, tool tools.Tool, call core.ToolCall, save func(core.TurnStep) error, progress core.ProgressReporter) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -40,9 +40,9 @@ func (r Runner) runTool(ctx context.Context, tool tools.Tool, call harness.ToolC
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ctxErr
 	}
-	result := harness.ToolResultStep{CallID: call.ID, Status: harness.ToolCallSucceeded}
+	result := core.ToolResultStep{CallID: call.ID, Status: core.ToolCallSucceeded}
 	if err != nil {
-		result.Status = harness.ToolCallFailed
+		result.Status = core.ToolCallFailed
 		result.Summary = "Failed: " + r.formatToolError(err.Error())
 		output = result.Summary
 	} else {

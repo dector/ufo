@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"ufo"
+	"ufo/pkg/harness"
 	"ufo/pkg/tools"
 )
 

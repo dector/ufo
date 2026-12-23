@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"ufo"
+	"ufo/pkg/harness"
 )
 
 func cancelableTurn(t *testing.T, turn ufo.Turn) ufo.CancelableTurn {

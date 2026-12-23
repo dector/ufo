@@ -1,19 +1,87 @@
-package harness
+package ufo
 
 import (
 	"errors"
-	"fmt"
+	"slices"
+
+	"ufo/pkg/ai"
+	"ufo/pkg/harness/internal/core"
+	"ufo/pkg/harness/internal/engine"
+	"ufo/pkg/tools"
 )
 
+// HarnessBuilder configures a harness and opens its store at build time.
+type HarnessBuilder interface {
+	// Store options replace any previously selected store option.
+	WithStoreProvider(provider StoreProvider) HarnessBuilder
+	// WithSQLiteStore selects a file-backed SQLite store.
+	WithSQLiteStore(path string) HarnessBuilder
+	// WithInMemoryStore selects a fresh private SQLite store for writable mode.
+	WithInMemoryStore() HarnessBuilder
+	// WithModelBackend configures the default runner and its tool catalog.
+	// Sessions and conversations still select which tools to offer.
+	// Do not combine a backend with a custom runner.
+	WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder
+	// WithRunner configures a custom runner instead of a model backend.
+	WithRunner(runner Runner) HarnessBuilder
+	// WithAutoAbandonOnFind marks stale running turns when FindConversation
+	// reopens an existing writable conversation. Use only after the previous writer has stopped.
+	WithAutoAbandonOnFind() HarnessBuilder
+	ReadOnly() HarnessBuilder
+	Build() (Harness, error)
+}
+
 type builder struct {
-	provider          StoreProvider
-	runner            Runner
-	readOnly          bool
-	autoAbandonOnFind bool
+	inner       core.HarnessBuilder
+	runner      Runner
+	backend     ai.Backend
+	toolCatalog []tools.Tool
+}
+
+// NewBuilder creates a builder for a writable or read-only core.
+func NewBuilder() HarnessBuilder {
+	return &builder{inner: core.NewBuilder()}
 }
 
 func (b *builder) WithStoreProvider(provider StoreProvider) HarnessBuilder {
-	b.provider = provider
+	b.inner.WithStoreProvider(provider)
+	return b
+}
+
+func (b *builder) WithSQLiteStore(path string) HarnessBuilder {
+	return b.WithStoreProvider(func(args StoreArgs) (HistoryStore, func() error, error) {
+		if path == ":memory:" {
+			return nil, nil, errors.New("use WithInMemoryStore for a private SQLite store")
+		}
+		if args.ReadOnly {
+			store, err := NewReadOnlySQLiteStore(path)
+			return storeWithCleanup(store, err)
+		}
+		store, err := NewSQLiteStore(path)
+		return storeWithCleanup(store, err)
+	})
+}
+
+func (b *builder) WithInMemoryStore() HarnessBuilder {
+	return b.WithStoreProvider(func(args StoreArgs) (HistoryStore, func() error, error) {
+		if args.ReadOnly {
+			return nil, nil, errors.New("a fresh in-memory store requires writable mode")
+		}
+		store, err := NewInMemoryStore()
+		return storeWithCleanup(store, err)
+	})
+}
+
+func storeWithCleanup(store ReadOnlySQLiteStore, err error) (HistoryStore, func() error, error) {
+	if err != nil {
+		return nil, nil, err
+	}
+	return store, store.Close, nil
+}
+
+func (b *builder) WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder {
+	b.backend = backend
+	b.toolCatalog = slices.Clone(catalog)
 	return b
 }
 
@@ -23,50 +91,22 @@ func (b *builder) WithRunner(runner Runner) HarnessBuilder {
 }
 
 func (b *builder) WithAutoAbandonOnFind() HarnessBuilder {
-	b.autoAbandonOnFind = true
+	b.inner.WithAutoAbandonOnFind()
 	return b
 }
 
 func (b *builder) ReadOnly() HarnessBuilder {
-	b.readOnly = true
+	b.inner.ReadOnly()
 	return b
 }
 
 func (b *builder) Build() (Harness, error) {
-	if b.provider == nil {
-		return nil, errors.New("ufo: builder requires a store provider")
-	}
-	if !b.readOnly && b.runner == nil {
-		return nil, errors.New("ufo: builder requires a runner")
-	}
-	store, cleanup, err := b.provider(StoreArgs{ReadOnly: b.readOnly})
-	if err != nil {
-		return nil, fmt.Errorf("ufo: open harness store: %w", err)
-	}
-	if store == nil {
-		return nil, rejectStore(cleanup, errors.New("ufo: store provider returned no store"))
-	}
-	if b.readOnly {
-		return &readOnlyHarness{store: store, lifecycle: lifecycle{cleanup: cleanup}}, nil
-	}
-	writable, ok := store.(Store)
-	if !ok {
-		return nil, rejectStore(cleanup, errors.New("ufo: writable harness requires a writable store"))
-	}
-	if _, ok := writable.(AbandonmentStore); b.autoAbandonOnFind && !ok {
-		return nil, rejectStore(cleanup, ErrAbandonmentUnavailable)
-	}
-	return &turnHarness{
-		store: writable, runner: b.runner, autoAbandonOnFind: b.autoAbandonOnFind,
-		busy: make(map[string]struct{}), lifecycle: lifecycle{cleanup: cleanup},
-	}, nil
-}
-
-func rejectStore(cleanup func() error, err error) error {
-	if cleanup != nil {
-		if cleanupErr := cleanup(); cleanupErr != nil {
-			return errors.Join(err, fmt.Errorf("ufo: close rejected harness store: %w", cleanupErr))
+	runner := b.runner
+	if b.backend != nil {
+		if runner != nil {
+			return nil, errors.New("ufo: builder cannot use both a model backend and a custom runner")
 		}
+		runner = engine.New(b.backend, b.toolCatalog...)
 	}
-	return err
+	return b.inner.WithRunner(runner).Build()
 }

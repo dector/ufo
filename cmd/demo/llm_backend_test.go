@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"ufo"
 	"ufo/pkg/ai"
+	"ufo/pkg/harness"
 	"ufo/pkg/tools"
 )
 

@@ -9,8 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"ufo"
 	"ufo/internal/uid"
+	"ufo/pkg/harness"
 )
 
 type runnerFunc func(context.Context, string, string) (string, error)

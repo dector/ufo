@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/term"
 
-	"ufo"
+	"ufo/pkg/harness"
 )
 
 const previewLabel = "  LLM  "

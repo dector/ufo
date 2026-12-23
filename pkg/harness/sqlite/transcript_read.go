@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"ufo/pkg/harness"
+	"ufo/pkg/harness/internal/core"
 )
 
 // Depth is computed for ordering reads; it is not stored on transcript entries.
@@ -17,7 +17,7 @@ const threadPath = `WITH RECURSIVE path(uid, depth) AS (
     JOIN conversation_entries e ON e.uid = path.uid WHERE e.parent_uid IS NOT NULL
 )`
 
-func (s *sqliteStore) SystemMessages(ctx context.Context, thread string) ([]harness.SystemMessage, error) {
+func (s *sqliteStore) SystemMessages(ctx context.Context, thread string) ([]core.SystemMessage, error) {
 	rows, err := s.db.QueryContext(ctx, threadPath+`
 		SELECT e.uid, COALESCE(e.parent_uid, ''), e.payload
 		FROM path JOIN conversation_entries e ON e.uid = path.uid
@@ -26,9 +26,9 @@ func (s *sqliteStore) SystemMessages(ctx context.Context, thread string) ([]harn
 		return nil, err
 	}
 	defer rows.Close()
-	var messages []harness.SystemMessage
+	var messages []core.SystemMessage
 	for rows.Next() {
-		var message harness.SystemMessage
+		var message core.SystemMessage
 		var data []byte
 		if err := rows.Scan(&message.UID, &message.ParentUID, &data); err != nil {
 			return nil, err
@@ -37,13 +37,13 @@ func (s *sqliteStore) SystemMessages(ctx context.Context, thread string) ([]harn
 		if err := json.Unmarshal(data, &payload); err != nil {
 			return nil, err
 		}
-		message.Prompt = harness.NewSystemPromptBuilder().WithBase(payload.Base).Build()
+		message.Prompt = core.NewSystemPromptBuilder().WithBase(payload.Base).Build()
 		messages = append(messages, message)
 	}
 	return messages, rows.Err()
 }
 
-func (s *sqliteStore) History(ctx context.Context, thread string) ([]harness.HistoryTurn, error) {
+func (s *sqliteStore) History(ctx context.Context, thread string) ([]core.HistoryTurn, error) {
 	rows, err := s.db.QueryContext(ctx, threadPath+`
 		SELECT e.uid, e.turn_uid, e.kind, e.payload, COALESCE(e.result_call_uid, ''), c.call_uid, c.name, c.arguments
 		FROM path JOIN conversation_entries e ON e.uid = path.uid
@@ -55,7 +55,7 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]harness.His
 	}
 	defer rows.Close()
 
-	history := []harness.HistoryTurn{}
+	history := []core.HistoryTurn{}
 	var lastEntry string
 	for rows.Next() {
 		var entry, turnID, kind, resultID string
@@ -71,7 +71,7 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]harness.His
 				return nil, err
 			}
 			if kind == "user" {
-				history = append(history, harness.HistoryTurn{UID: turnID, Input: payload.Text})
+				history = append(history, core.HistoryTurn{UID: turnID, Input: payload.Text})
 				continue
 			}
 			if len(history) == 0 || history[len(history)-1].UID != turnID {
@@ -80,7 +80,7 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]harness.His
 			turn := &history[len(history)-1]
 			switch kind {
 			case "assistant":
-				turn.Steps = append(turn.Steps, harness.AssistantStep{Text: payload.Text})
+				turn.Steps = append(turn.Steps, core.AssistantStep{Text: payload.Text})
 			case "tool_result":
 				turn.Steps = append(turn.Steps, payload.toolResult(resultID))
 			default:
@@ -90,19 +90,19 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]harness.His
 		if callID.Valid {
 			steps := history[len(history)-1].Steps
 			last := len(steps) - 1
-			step := steps[last].(harness.AssistantStep)
-			step.ToolCalls = append(step.ToolCalls, harness.ToolCall{ID: callID.String, Name: name.String, Arguments: arguments})
+			step := steps[last].(core.AssistantStep)
+			step.ToolCalls = append(step.ToolCalls, core.ToolCall{ID: callID.String, Name: name.String, Arguments: arguments})
 			steps[last] = step
 		}
 	}
 	return history, rows.Err()
 }
 
-func (p entryPayload) toolResult(id string) harness.ToolResultStep {
-	return harness.ToolResultStep{CallID: id, Status: p.Status, Summary: p.Summary, Output: p.Output}
+func (p entryPayload) toolResult(id string) core.ToolResultStep {
+	return core.ToolResultStep{CallID: id, Status: p.Status, Summary: p.Summary, Output: p.Output}
 }
 
-func (s *sqliteStore) ReadTurnParts(ctx context.Context, turn string, afterPosition int64) ([]harness.SavedPart, error) {
+func (s *sqliteStore) ReadTurnParts(ctx context.Context, turn string, afterPosition int64) ([]core.SavedPart, error) {
 	// Follow only this turn's children. The input is not a part, so the first
 	// step has position zero. Positions are cursors, not entry identities.
 	rows, err := s.db.QueryContext(ctx, `WITH RECURSIVE steps(uid, position) AS (
@@ -122,9 +122,9 @@ func (s *sqliteStore) ReadTurnParts(ctx context.Context, turn string, afterPosit
 		return nil, err
 	}
 	defer rows.Close()
-	var parts []harness.SavedPart
+	var parts []core.SavedPart
 	for rows.Next() {
-		var part harness.SavedPart
+		var part core.SavedPart
 		var kind, id, name string
 		var data, arguments []byte
 		if err := rows.Scan(&part.Position, &kind, &data, &id, &name, &arguments); err != nil {
@@ -136,10 +136,10 @@ func (s *sqliteStore) ReadTurnParts(ctx context.Context, turn string, afterPosit
 		}
 		switch kind {
 		case "assistant":
-			part.Assistant = &harness.AssistantStep{Text: payload.Text}
+			part.Assistant = &core.AssistantStep{Text: payload.Text}
 		case "tool_result":
-			part.Tool = &harness.FinishedTool{
-				Call:   harness.ToolCall{ID: id, Name: name, Arguments: arguments},
+			part.Tool = &core.FinishedTool{
+				Call:   core.ToolCall{ID: id, Name: name, Arguments: arguments},
 				Result: payload.toolResult(id),
 			}
 		default:

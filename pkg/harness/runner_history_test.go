@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"ufo"
+	"ufo/pkg/harness"
 )
 
 type historyRunnerFunc func(context.Context, string, string, []ufo.HistoryTurn) (ufo.RunResult, error)

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ufo"
 	"ufo/internal/uid"
+	"ufo/pkg/harness"
 	"ufo/pkg/tools"
 )
 

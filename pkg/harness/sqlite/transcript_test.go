@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"ufo/internal/uid"
-	"ufo/pkg/harness"
+	"ufo/pkg/harness/internal/core"
 )
 
 func TestThreadHistoryFollowsParentLinks(t *testing.T) {
@@ -15,12 +15,12 @@ func TestThreadHistoryFollowsParentLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	prompt := harness.NewSystemPromptBuilder()
-	ids, err := store.CreateConversation(ctx, harness.ConversationOptions{SystemPrompt: prompt.WithBase("root").Build()})
+	prompt := core.NewSystemPromptBuilder()
+	ids, err := store.CreateConversation(ctx, core.ConversationOptions{SystemPrompt: prompt.WithBase("root").Build()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AppendTurn(ctx, ids.ThreadUID, harness.CompletedTurn{Input: "shared"}); err != nil {
+	if err := store.AppendTurn(ctx, ids.ThreadUID, core.CompletedTurn{Input: "shared"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -42,7 +42,7 @@ func TestThreadHistoryFollowsParentLinks(t *testing.T) {
 		if err := store.SetSystemPrompt(ctx, tc.thread, prompt.WithBase(tc.input).Build()); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.AppendTurn(ctx, tc.thread, harness.CompletedTurn{Input: tc.input}); err != nil {
+		if err := store.AppendTurn(ctx, tc.thread, core.CompletedTurn{Input: tc.input}); err != nil {
 			t.Fatal(err)
 		}
 	}

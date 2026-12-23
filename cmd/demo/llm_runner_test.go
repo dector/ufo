@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ufo"
+	"ufo/pkg/harness"
 )
 
 func TestLlmRunnerUsesSessionModelAndConversationPrompt(t *testing.T) {
