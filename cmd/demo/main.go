@@ -17,6 +17,7 @@ import (
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
 	"github.com/dector/ufo/pkg/tools/bash"
+	"github.com/dector/ufo/pkg/tools/builtin"
 	"github.com/dector/ufo/pkg/tools/edit"
 	"github.com/dector/ufo/pkg/tools/listfiles"
 	"github.com/dector/ufo/pkg/tools/read"
@@ -47,9 +48,10 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	selection := []tools.Tool{read.New(), listfiles.New(), bash.New(), edit.New()}
+	selection := []tools.Tool{read.New(), listfiles.New(), bash.New(), edit.New(), builtin.CodeModeSandbox()}
 	builder := ufo.NewBuilder().WithModelBackend(client).WithToolRegistry(ufo.NewToolRegistry(selection...))
 	fmt.Fprintln(out, "Host Read, ListFiles, Bash, and Edit are enabled. Bash and Edit run with your permissions, without confirmation. Tool arguments and output may be sent to the model provider and saved in the transcript.")
+	fmt.Fprintln(out, "Sandboxed CodeMode is enabled. Its $.log(...) output goes to host logs, not the transcript.")
 	return runChatWithBuilder(ctx, in, out, builder, llmSessionOptions(model, selection...), "LLM demo", "LLM", true)
 }
 
