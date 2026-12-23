@@ -65,7 +65,7 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 
 	read := tools.Read()
 	runner := LlmRunner{
-		endpoint: backend.URL, apiKey: "test", toolSerializer: toolSerializerOpenAIResponses,
+		endpoint: backend.URL, apiKey: "test",
 		toolRegistry: map[tools.ToolID]tools.Tool{read.ID: read},
 	}
 	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
