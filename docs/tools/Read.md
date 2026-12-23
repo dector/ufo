@@ -23,18 +23,18 @@ The only argument is a non-empty `path` string, for example `{"path":"./notes.tx
 
 | Input | Behavior |
 | --- | --- |
-| `notes.txt` or `./notes.txt` | Relative to the directory where you launched the demo. In Go, the tool captures the working directory when `tools.Read()` is called. |
+| `notes.txt` or `./notes.txt` | Relative to the [effective working directory](../arch.html#tool-workdir). In the demo, that's the directory where you launched it. |
 | `/tmp/notes.txt` | Absolute path on the host. |
 | A regular UTF-8 file up to 64 KiB (65,536 bytes) | Returns the entire file unchanged, including empty files and original line endings. |
 | A larger file, invalid UTF-8, NUL bytes, or a non-regular file | Fails with a reason, without returning partial contents. |
 
-There is no line range, tilde expansion, configurable workdir, or sandbox. A working directory is a starting point for relative paths, not a filesystem boundary.
+There is no line range, tilde expansion, or sandbox. A working directory is a starting point for relative paths, not a filesystem boundary.
 
 ## Select it in Go
 
 ```go
 import (
-    "ufo"
+    "ufo/pkg/harness"
     "ufo/pkg/tools"
 )
 

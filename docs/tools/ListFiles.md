@@ -4,7 +4,7 @@
 
 | Arguments | Behavior |
 | --- | --- |
-| `{}` | List the working directory captured when `tools.ListFiles()` was called. |
+| `{}` | List the [effective working directory](../arch.html#tool-workdir). |
 | `{"path":"pkg/tools"}` | List a directory relative to that working directory. |
 | `{"path":"/tmp"}` | List an absolute host directory. |
 

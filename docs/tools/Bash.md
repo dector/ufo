@@ -4,7 +4,7 @@
 
 | Arguments | Behavior |
 | --- | --- |
-| `{"command":"pwd"}` | Print the working directory captured when `tools.Bash()` was called. |
+| `{"command":"pwd"}` | Print the call's [starting directory](../arch.html#tool-workdir). Each call starts there. |
 | `{"command":"printf 'hello\\n'"}` | Print a line of text. |
 
 `command` is required. Each call starts a fresh shell without an interactive terminal or Bash startup files. The tool passes `PATH` rather than inheriting the app's full environment. Directory and shell variable changes don't carry over between calls, but file changes do.
