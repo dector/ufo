@@ -23,5 +23,5 @@ func Edit() tools.Tool { return edit.New() }
 // Bash creates a tool that runs non-interactive Bash commands.
 func Bash() tools.Tool { return bash.New() }
 
-// CodeModeSandbox creates a sandboxed JavaScript tool with host logging.
+// CodeModeSandbox creates a sandboxed JavaScript tool with an empty $ API.
 func CodeModeSandbox() tools.Tool { return codemode.New() }

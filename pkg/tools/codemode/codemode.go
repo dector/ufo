@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -17,20 +16,21 @@ import (
 )
 
 const (
-	maxSourceBytes = 32 * 1024
-	maxMemoryBytes = 32 * 1024 * 1024
-	maxRunTime     = time.Second
-	maxLogEntries  = 32
-	maxLogUnits    = 512 // UTF-16 code units per entry
-	logName        = "log"
-	logPath        = "$." + logName
+	maxSourceBytes   = 32 * 1024
+	maxMemoryBytes   = 32 * 1024 * 1024
+	maxRunTime       = time.Second
+	maxOutputEntries = 32
+	maxOutputUnits   = 512 // UTF-16 code units per entry
 )
 
-// The native sink stays in a closure, out of reach of model-written code.
-// Format values inside the VM so getters and toJSON run under its limits.
-const logPrelude = `"use strict";
-return Object.freeze({
-  ` + logName + `(...values) {
+// Native sinks stay inside closures. Format values in the VM so getters and
+// toJSON run under its limits, and share the output budget across all functions.
+const apiPrelude = `"use strict";
+const api = Object.create(null);
+for (let i = 2; i < arguments.length; i += 2) {
+  const name = arguments[i];
+  const sink = arguments[i + 1];
+  api[name] = (...values) => {
     if (remaining === 0) return;
     remaining--;
     const parts = [];
@@ -44,23 +44,26 @@ return Object.freeze({
       parts.push(text.slice(0, entryLimit));
     }
     sink(parts.join(" "));
-  },
-});`
+  };
+}
+return Object.freeze(api);`
 
-type sandbox struct{}
+type sandbox struct {
+	functions []OutputFunction
+}
 
-// New creates the opt-in CodeMode tool. Its only host capability is logging.
+// New creates the opt-in CodeMode tool with an empty $ API.
 // This is an in-process VM, not an OS security boundary.
 func New() tools.Tool { return builtintool.Wrap(sandbox{}) }
 
 func (sandbox) ID() tools.ToolID {
-	return tools.ToolID{Namespace: builtintool.Namespace, Name: "codemode", Variant: "sandbox", Major: 1, Minor: 1}
+	return tools.ToolID{Namespace: builtintool.Namespace, Name: "codemode", Variant: "sandbox", Major: 2}
 }
 
 func (sandbox) Definition() ai.ToolDefinition {
 	return ai.ToolDefinition{
 		Name:        "CodeMode",
-		Description: `Run sandboxed JavaScript or inspect the $ API. Pass exactly one of code or describe. Start with {"describe":"$"} to list the API. Execution does not return script values or host logs.`,
+		Description: `Run sandboxed JavaScript or inspect the $ API. Pass exactly one of code or describe. Start with {"describe":"$"} to list the API. Execution does not return script values or output from $ functions.`,
 		InputSchema: ai.InputSchema{Fields: []ai.InputField{
 			{Name: "code", Type: ai.InputString, Description: "JavaScript async function body to execute."},
 			{Name: "describe", Type: ai.InputString, Description: "Use $ for the API index, or a full member name from the index for its signature and usage."},
@@ -68,7 +71,7 @@ func (sandbox) Definition() ai.ToolDefinition {
 	}
 }
 
-func (sandbox) Run(ctx context.Context, args json.RawMessage) (string, error) {
+func (t sandbox) Run(ctx context.Context, args json.RawMessage) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -85,7 +88,7 @@ func (sandbox) Run(ctx context.Context, args json.RawMessage) (string, error) {
 		if json.Unmarshal(raw, &name) != nil || strings.TrimSpace(name) == "" {
 			return "", errors.New("CodeMode describe requires a non-empty string")
 		}
-		return describeAPI(name)
+		return t.describeAPI(name)
 	}
 	raw, ok := fields["code"]
 	if !ok {
@@ -101,12 +104,11 @@ func (sandbox) Run(ctx context.Context, args json.RawMessage) (string, error) {
 
 	runCtx, cancel := context.WithTimeout(ctx, maxRunTime)
 	defer cancel()
-	var logs []string
-	err := execute(runCtx, code, &logs)
-	err = executionError(runCtx, err)
-	// Don't call host log handlers on the VM stack. Only bounded strings leave it.
-	for _, entry := range logs {
-		slog.InfoContext(ctx, "CodeMode log", "value", entry)
+	var output []outputEntry
+	err := executionError(runCtx, t.execute(runCtx, code, &output))
+	// Call host handlers off the VM stack, in script order, with bounded text only.
+	for _, entry := range output {
+		t.functions[entry.function].Write(ctx, entry.text)
 	}
 	if err != nil {
 		return "", err
@@ -114,27 +116,14 @@ func (sandbox) Run(ctx context.Context, args json.RawMessage) (string, error) {
 	return "JavaScript completed.", nil
 }
 
-func describeAPI(name string) (string, error) {
-	switch name {
-	case "$":
-		return "CodeMode $ API:\n- " + logPath + " — Write values to the host log.", nil
-	case logPath:
-		return logPath + "(...values): void\n" +
-			"Write values to the host log. Entries are bounded and are not included in the tool result.\n" +
-			`Example: ` + logPath + `("count", 3);`, nil
-	default:
-		return "", errors.New(`Unknown CodeMode API member; use {"describe":"$"} to list available members`)
-	}
-}
-
-func execute(ctx context.Context, code string, logs *[]string) error {
+func (t sandbox) execute(ctx context.Context, code string, output *[]outputEntry) error {
 	script, err := moejs.CompileFunction("CodeMode", "$", "\"use strict\";\n"+code, moejs.FunctionOptions{
 		Async: true, Context: ctx,
 	})
 	if err != nil {
 		return err
 	}
-	factory, err := moejs.CompileFunction("CodeMode logging", "sink, remaining, entryLimit", logPrelude, moejs.FunctionOptions{Context: ctx})
+	factory, err := moejs.CompileFunction("CodeMode $ API", "entryLimit, remaining", apiPrelude, moejs.FunctionOptions{Context: ctx})
 	if err != nil {
 		return err
 	}
@@ -149,19 +138,25 @@ func execute(ctx context.Context, code string, logs *[]string) error {
 		if err != nil {
 			return err
 		}
-		sink := rt.Function(logName, 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			value := moejs.Arg(args, 0)
-			if value.IsString() && len(*logs) < maxLogEntries {
-				text := value.AsString()
-				if text.Len() > maxLogUnits {
-					*logs = append(*logs, text.Substring(0, maxLogUnits).GoString()+"…")
-				} else {
-					*logs = append(*logs, text.GoString())
+		args := []moejs.Value{moejs.Int(maxOutputUnits), moejs.Int(maxOutputEntries)}
+		for i, function := range t.functions {
+			sink := rt.Function(function.Name, 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+				value := moejs.Arg(args, 0)
+				if value.IsString() && len(*output) < maxOutputEntries {
+					text := value.AsString()
+					var entry string
+					if text.Len() > maxOutputUnits {
+						entry = text.Substring(0, maxOutputUnits).GoString() + "…"
+					} else {
+						entry = text.GoString()
+					}
+					*output = append(*output, outputEntry{function: i, text: entry})
 				}
-			}
-			return moejs.Undefined(), nil
-		})
-		api, err := rt.CallFunction(makeAPI, moejs.Undefined(), sink, moejs.Int(maxLogEntries), moejs.Int(maxLogUnits))
+				return moejs.Undefined(), nil
+			})
+			args = append(args, moejs.String(function.Name), sink)
+		}
+		api, err := rt.CallFunction(makeAPI, moejs.Undefined(), args...)
 		if err != nil {
 			return err
 		}

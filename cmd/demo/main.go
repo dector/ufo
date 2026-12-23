@@ -17,7 +17,6 @@ import (
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
 	"github.com/dector/ufo/pkg/tools/bash"
-	"github.com/dector/ufo/pkg/tools/builtin"
 	"github.com/dector/ufo/pkg/tools/edit"
 	"github.com/dector/ufo/pkg/tools/listfiles"
 	"github.com/dector/ufo/pkg/tools/read"
@@ -48,10 +47,14 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	selection := []tools.Tool{read.New(), listfiles.New(), bash.New(), edit.New(), builtin.CodeModeSandbox()}
+	codeMode, err := newDemoCodeMode()
+	if err != nil {
+		return err
+	}
+	selection := []tools.Tool{read.New(), listfiles.New(), bash.New(), edit.New(), codeMode}
 	builder := ufo.NewBuilder().WithModelBackend(client).WithToolRegistry(ufo.NewToolRegistry(selection...))
 	fmt.Fprintln(out, "Host Read, ListFiles, Bash, and Edit are enabled. Bash and Edit run with your permissions, without confirmation. Tool arguments and output may be sent to the model provider and saved in the transcript.")
-	fmt.Fprintln(out, "Sandboxed CodeMode is enabled. Its $.log(...) output goes to host logs, not the transcript.")
+	fmt.Fprintln(out, "Sandboxed CodeMode is enabled. Its $.print(...) output is displayed locally and not saved in the transcript.")
 	return runChatWithBuilder(ctx, in, out, builder, llmSessionOptions(model, selection...), "LLM demo", "LLM", true)
 }
 
@@ -81,6 +84,7 @@ func runChatWithBuilder(ctx context.Context, in io.Reader, out io.Writer, builde
 	var conversationID string
 	var thread ufo.Thread
 	var pending ufo.LiveTurn
+	var pendingCtx context.Context
 
 	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, Ctrl+C to cancel an active turn, or Ctrl+D to exit.\n", title)
 	for {
@@ -90,13 +94,14 @@ func runChatWithBuilder(ctx context.Context, in io.Reader, out io.Writer, builde
 		case conversationReady:
 			fmt.Fprintf(out, "[%s] > ", thread.UID())
 		case turnRunning:
-			err := showTurn(ctx, out, pending, replyLabel, real)
+			err := showTurn(pendingCtx, out, pending, replyLabel, real)
 			if err == ufo.ErrTurnCanceled {
 				fmt.Fprintln(out, "Turn canceled.")
 			} else if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 			}
 			pending = nil
+			pendingCtx = nil
 			state = conversationReady
 			continue
 		}
@@ -133,12 +138,16 @@ func runChatWithBuilder(ctx context.Context, in io.Reader, out io.Writer, builde
 		case strings.HasPrefix(command, "/"):
 			fmt.Fprintln(out, "Unknown command. Use /export to print completed turns or /close to end this thread.")
 		default:
-			turn, err := thread.TrySubmit(ctx, input).LiveTurn()
+			turnCtx := ctx
+			if real {
+				turnCtx = context.WithValue(ctx, codeModeTurnKey{}, &codeModeOutput{})
+			}
+			turn, err := thread.TrySubmit(turnCtx, input).LiveTurn()
 			if err != nil {
 				fmt.Fprintln(out, "Error:", err)
 				continue
 			}
-			pending = turn
+			pending, pendingCtx = turn, turnCtx
 			state = turnRunning
 		}
 	}
@@ -213,6 +222,7 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 			return
 		}
 		var text string
+		var codeModeFinished bool
 		switch event := event.(type) {
 		case ufo.TurnStarted:
 			text = "Turn started"
@@ -240,6 +250,7 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 			}
 		case ufo.ToolFinished:
 			text = fmt.Sprintf("Tool %s finished (%s)", event.Tool.Call.Name, event.Tool.Result.Status)
+			codeModeFinished = event.Tool.Call.Name == "CodeMode"
 		case ufo.TurnCompleted:
 			text = "Turn completed"
 		case ufo.TurnFailed:
@@ -252,6 +263,9 @@ func showEvents(ctx context.Context, out io.Writer, turn ufo.EventTurn, dim bool
 		}
 		if preview != nil {
 			preview.clear()
+		}
+		if codeModeFinished {
+			showCodeModeOutput(ctx, out)
 		}
 		fmt.Fprintf(out, line, text)
 	}
