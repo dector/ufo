@@ -1,4 +1,4 @@
-package tools
+package edit
 
 import (
 	"bytes"
@@ -8,28 +8,47 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/internal/hostfile"
 )
 
-// Edit returns the host tool for replacing one exact text match or explicitly creating a file.
+type editor struct {
+	fallback workdir.Fallback
+}
+
+// New returns the host tool for replacing one exact text match or explicitly creating a file.
 // Relative paths start at the turn workdir, or the directory at tool creation.
 // It is not sandboxed.
-func Edit() Tool {
-	workdir, workdirErr := os.Getwd()
-	return Tool{
-		ID:          ToolID{Namespace: "ufo", Name: "edit", Variant: "host", Major: 1},
+func New() tools.Tool {
+	return editor{fallback: workdir.CaptureFallback()}
+}
+
+func (editor) ID() tools.ToolID {
+	return tools.ToolID{Namespace: "ufo", Name: "edit", Variant: "host", Major: 1}
+}
+
+func (editor) Definition() ai.ToolDefinition {
+	return ai.ToolDefinition{
 		Name:        "Edit",
 		Description: "Replace one exact text match in an existing file, or explicitly create a new file without overwriting. Relative paths start at the working directory.",
-		InputSchema: InputSchema{Fields: []InputField{
-			{Name: "path", Type: InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
-			{Name: "mode", Type: InputString, Description: "replace (default) or create (requires an existing parent directory)"},
-			{Name: "old_text", Type: InputString, Description: "In replace mode, non-empty text that must appear exactly once; omit in create mode"},
-			{Name: "new_text", Type: InputString, Description: "Replacement text in replace mode (empty to delete), or the full file contents in create mode", Required: true},
+		InputSchema: ai.InputSchema{Fields: []ai.InputField{
+			{Name: "path", Type: ai.InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
+			{Name: "mode", Type: ai.InputString, Description: "replace (default) or create (requires an existing parent directory)"},
+			{Name: "old_text", Type: ai.InputString, Description: "In replace mode, non-empty text that must appear exactly once; omit in create mode"},
+			{Name: "new_text", Type: ai.InputString, Description: "Replacement text in replace mode (empty to delete), or the full file contents in create mode", Required: true},
 		}},
-		run: func(ctx context.Context, args json.RawMessage) (string, error) {
-			dir, err := effectiveWorkdir(ctx, workdir, workdirErr)
-			return runEdit(ctx, args, dir, err)
-		},
 	}
+}
+
+func (t editor) Run(ctx context.Context, args json.RawMessage) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	dir, err := t.fallback.Resolve(ctx)
+	return runEdit(ctx, args, dir, err)
 }
 
 func runEdit(ctx context.Context, args json.RawMessage, workdir string, workdirErr error) (string, error) {
@@ -100,7 +119,7 @@ func replaceEditText(ctx context.Context, name, oldText, newText string) (string
 	if !info.Mode().IsRegular() {
 		return "", errors.New("Edit requires a regular file, not a symlink or special file")
 	}
-	file, err := openHostFile(name)
+	file, err := hostfile.Open(name)
 	if err != nil {
 		return "", err
 	}

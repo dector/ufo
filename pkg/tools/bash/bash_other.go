@@ -1,6 +1,6 @@
 //go:build !unix
 
-package tools
+package bash
 
 import "os/exec"
 

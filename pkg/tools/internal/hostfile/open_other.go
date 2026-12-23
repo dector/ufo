@@ -1,12 +1,12 @@
 //go:build !unix
 
-package tools
+package hostfile
 
 import (
 	"errors"
 	"os"
 )
 
-func openHostFile(string) (*os.File, error) {
+func Open(string) (*os.File, error) {
 	return nil, errors.New("opening host files is only supported on Unix")
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/listfiles"
 )
 
 type modelBackendFunc func(ai.Request) (ai.Turn, error)
@@ -23,10 +24,10 @@ func (t textModelTurn) Next(context.Context, []ai.ToolResult, func(string)) (ai.
 }
 
 func TestBuilderUsesDefaultRunnerForModelBackend(t *testing.T) {
-	tool := tools.ListFiles()
+	tool := listfiles.New()
 	backend := modelBackendFunc(func(req ai.Request) (ai.Turn, error) {
-		if req.Model != "test-model" || len(req.Tools) != 1 || req.Tools[0].Name != tool.Name {
-			t.Errorf("model request = %+v, want test-model and %s", req, tool.Name)
+		if req.Model != "test-model" || len(req.Tools) != 1 || req.Tools[0].Name != tool.Definition().Name {
+			t.Errorf("model request = %+v, want test-model and %s", req, tool.Definition().Name)
 		}
 		return textModelTurn("done"), nil
 	})

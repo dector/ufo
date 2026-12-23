@@ -25,7 +25,7 @@ var _ core.EventRunner = Runner{}
 func New(backend ai.Backend, catalog ...tools.Tool) Runner {
 	registry := make(map[tools.ToolID]tools.Tool, len(catalog))
 	for _, tool := range catalog {
-		registry[tool.ID] = tool
+		registry[tool.ID()] = tool
 	}
 	return Runner{backend: backend, toolRegistry: registry}
 }

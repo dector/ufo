@@ -1,4 +1,4 @@
-package tools
+package tools_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/bash"
+	"github.com/dector/ufo/pkg/tools/listfiles"
+	"github.com/dector/ufo/pkg/tools/read"
 )
 
 func TestBuiltInToolsUseTurnWorkdir(t *testing.T) {
@@ -24,17 +28,18 @@ func TestBuiltInToolsUseTurnWorkdir(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		tool     Tool
+		tool     tools.Tool
 		args     string
 		fallback string
 		override string
 	}{
-		{Read(), `{"path":"fixture.txt"}`, "original", "configured"},
-		{ListFiles(), `{}`, `["fixture.txt"]`, `["extra.txt","fixture.txt"]`},
-		{Bash(), `{"command":"printf '%s' \"$(<fixture.txt)\""}`, `{"output":"original","exit_code":0,"truncated":false}`, `{"output":"configured","exit_code":0,"truncated":false}`},
+		{read.New(), `{"path":"fixture.txt"}`, "original", "configured"},
+		{listfiles.New(), `{}`, `["fixture.txt"]`, `["extra.txt","fixture.txt"]`},
+		{bash.New(), `{"command":"printf '%s' \"$(<fixture.txt)\""}`, `{"output":"original","exit_code":0,"truncated":false}`, `{"output":"configured","exit_code":0,"truncated":false}`},
 	} {
-		t.Run(tc.tool.Name, func(t *testing.T) {
-			if tc.tool.Name == "Bash" {
+		name := tc.tool.Definition().Name
+		t.Run(name, func(t *testing.T) {
+			if name == "Bash" {
 				if _, err := exec.LookPath("bash"); err != nil {
 					t.Skip("Bash is not on PATH")
 				}
@@ -43,7 +48,7 @@ func TestBuiltInToolsUseTurnWorkdir(t *testing.T) {
 				ctx := workdir.WithContext(t.Context(), setting.dir)
 				got, err := tc.tool.Run(ctx, json.RawMessage(tc.args))
 				if err != nil || got != setting.want {
-					t.Errorf("%s with workdir %q = %q, %v; want %q", tc.tool.Name, setting.dir, got, err, setting.want)
+					t.Errorf("%s with workdir %q = %q, %v; want %q", name, setting.dir, got, err, setting.want)
 				}
 			}
 		})

@@ -1,6 +1,6 @@
 //go:build unix
 
-package tools
+package edit
 
 import (
 	"encoding/json"
@@ -23,7 +23,7 @@ func TestEditReplacesOneExactMatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := editFixture(t, t.TempDir(), tc.before)
-			_, err := Edit().Run(t.Context(), editArgs(t, path, tc.old, tc.replacement))
+			_, err := New().Run(t.Context(), editArgs(t, path, tc.old, tc.replacement))
 			if err != nil {
 				t.Fatalf("Edit: %v", err)
 			}
@@ -41,7 +41,7 @@ func TestEditRejectsNonUniqueMatches(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := editFixture(t, t.TempDir(), tc.before)
-			_, err := Edit().Run(t.Context(), editArgs(t, path, tc.old, "timeout = 10"))
+			_, err := New().Run(t.Context(), editArgs(t, path, tc.old, "timeout = 10"))
 			assertEditContents(t, path, tc.before)
 			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("Edit error = %v; want an error containing %q", err, tc.wantError)
@@ -52,7 +52,7 @@ func TestEditRejectsNonUniqueMatches(t *testing.T) {
 
 func TestEditDoesNotCreateMissingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.txt")
-	_, err := Edit().Run(t.Context(), editArgs(t, path, "before", "after"))
+	_, err := New().Run(t.Context(), editArgs(t, path, "before", "after"))
 	if _, statErr := os.Stat(path); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Errorf("Stat after Edit = %v; want a missing file", statErr)
 	}
@@ -69,7 +69,7 @@ func TestEditCreateWritesNewFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			ctx := workdir.WithContext(t.Context(), dir)
-			if _, err := Edit().Run(ctx, createEditArgs(t, "new.txt", tc.text)); err != nil {
+			if _, err := New().Run(ctx, createEditArgs(t, "new.txt", tc.text)); err != nil {
 				t.Fatalf("Edit create: %v", err)
 			}
 			assertEditContents(t, filepath.Join(dir, "new.txt"), tc.text)
@@ -85,7 +85,7 @@ func TestEditCreateDoesNotOverwrite(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	edit := Edit()
+	edit := New()
 	for _, dest := range []string{path, link} {
 		if _, err := edit.Run(t.Context(), createEditArgs(t, dest, "replacement")); !errors.Is(err, fs.ErrExist) {
 			t.Errorf("Edit create %q = %v; want an already-exists error", dest, err)
@@ -103,7 +103,7 @@ func TestEditCreateDoesNotOverwrite(t *testing.T) {
 func TestEditCreateRequiresExistingParent(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "missing")
 	args := createEditArgs(t, filepath.Join(parent, "new.txt"), "contents")
-	if _, err := Edit().Run(t.Context(), args); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := New().Run(t.Context(), args); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Edit create = %v; want a missing-parent error", err)
 	}
 	if _, err := os.Lstat(parent); !errors.Is(err, fs.ErrNotExist) {
@@ -114,7 +114,7 @@ func TestEditCreateRequiresExistingParent(t *testing.T) {
 func TestEditRejectsInvalidCreateArguments(t *testing.T) {
 	dir := t.TempDir()
 	ctx := workdir.WithContext(t.Context(), dir)
-	edit := Edit()
+	edit := New()
 	for _, args := range []string{
 		`{"path":"new.txt","mode":"create","old_text":"","new_text":"contents"}`,
 		`{"path":"new.txt","mode":"create","old_text":null,"new_text":"contents"}`,
@@ -147,7 +147,7 @@ func TestEditUsesEffectiveWorkdir(t *testing.T) {
 	fallbackFile := editFixture(t, fallback, "before")
 	overrideFile := editFixture(t, override, "before")
 	t.Chdir(fallback)
-	edit := Edit()
+	edit := New()
 	t.Chdir(t.TempDir())
 
 	args := editArgs(t, "fixture.txt", "before", "after")

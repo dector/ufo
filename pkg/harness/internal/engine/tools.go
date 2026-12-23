@@ -20,26 +20,27 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 		if !ok {
 			return nil, fmt.Errorf("LLM runner has no compatible registered tool for %q", id)
 		}
-		if _, exists := selected[tool.Name]; exists {
-			return nil, fmt.Errorf("multiple selected tools use the name %q", tool.Name)
+		definition := tool.Definition()
+		if _, exists := selected[definition.Name]; exists {
+			return nil, fmt.Errorf("multiple selected tools use the name %q", definition.Name)
 		}
-		request.Tools = append(request.Tools, tool.Definition())
-		selected[tool.Name] = tool
+		request.Tools = append(request.Tools, definition)
+		selected[definition.Name] = tool
 	}
 	return selected, nil
 }
 
 func (r Runner) findTool(required tools.ToolID) (tools.Tool, bool) {
 	var best tools.Tool
-	found := false
+	var bestMinor uint32
 	for id, tool := range r.toolRegistry {
 		if id.Namespace == required.Namespace && id.Name == required.Name &&
 			id.Variant == required.Variant && id.Major == required.Major &&
-			id.Minor >= required.Minor && (!found || id.Minor > best.ID.Minor) {
-			best, found = tool, true
+			id.Minor >= required.Minor && (best == nil || id.Minor > bestMinor) {
+			best, bestMinor = tool, id.Minor
 		}
 	}
-	return best, found
+	return best, best != nil
 }
 
 func (r Runner) runTool(ctx context.Context, tool tools.Tool, call core.ToolCall, save func(core.TurnStep) error, progress core.ProgressReporter) (string, error) {

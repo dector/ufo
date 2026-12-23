@@ -1,4 +1,4 @@
-package tools
+package read
 
 import (
 	"bytes"
@@ -6,29 +6,47 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"unicode/utf8"
+
+	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/internal/hostfile"
 )
 
 const readMaxBytes = 64 * 1024
 
-// Read returns the host file tool. Relative paths start at the turn workdir,
+type reader struct {
+	fallback workdir.Fallback
+}
+
+// New returns the host file tool. Relative paths start at the turn workdir,
 // or the directory at tool creation if none is set. It is not sandboxed.
-func Read() Tool {
-	workdir, workdirErr := os.Getwd()
-	return Tool{
-		ID:          ToolID{Namespace: "ufo", Name: "read", Variant: "host", Major: 1},
+func New() tools.Tool {
+	return reader{fallback: workdir.CaptureFallback()}
+}
+
+func (reader) ID() tools.ToolID {
+	return tools.ToolID{Namespace: "ufo", Name: "read", Variant: "host", Major: 1}
+}
+
+func (reader) Definition() ai.ToolDefinition {
+	return ai.ToolDefinition{
 		Name:        "Read",
 		Description: "Read an entire UTF-8 text file, up to 64 KiB. Relative paths start at the working directory.",
-		InputSchema: InputSchema{Fields: []InputField{
-			{Name: "path", Type: InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
+		InputSchema: ai.InputSchema{Fields: []ai.InputField{
+			{Name: "path", Type: ai.InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
 		}},
-		run: func(ctx context.Context, args json.RawMessage) (string, error) {
-			dir, err := effectiveWorkdir(ctx, workdir, workdirErr)
-			return runRead(ctx, args, dir, err)
-		},
 	}
+}
+
+func (t reader) Run(ctx context.Context, args json.RawMessage) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	dir, err := t.fallback.Resolve(ctx)
+	return runRead(ctx, args, dir, err)
 }
 
 func runRead(ctx context.Context, args json.RawMessage, workdir string, workdirErr error) (string, error) {
@@ -45,7 +63,7 @@ func runRead(ctx context.Context, args json.RawMessage, workdir string, workdirE
 		path = filepath.Join(workdir, path)
 	}
 
-	file, err := openHostFile(path)
+	file, err := hostfile.Open(path)
 	if err != nil {
 		return "", err
 	}

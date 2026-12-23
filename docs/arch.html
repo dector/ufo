@@ -93,7 +93,7 @@
       </svg>
       <figcaption>Import <code>github.com/dector/ufo/pkg/harness</code> for the public API. A writable harness needs a store and either a model backend or a custom runner, not both. A read-only harness needs only a store. The fakes are available only inside the repository.</figcaption>
     </figure>
-    <p>UFO’s default runner lives in <code>internal/engine</code> and runs the model/tool loop. <code>github.com/dector/ufo/pkg/ai</code> defines the backend interface and provider-neutral types. <code>github.com/dector/ufo/pkg/ai/openai</code> handles the Responses wire format and streaming. Built-in tool definitions and handlers live in <code>github.com/dector/ufo/pkg/tools</code>.</p>
+    <p>UFO’s default runner lives in <code>internal/engine</code> and runs the model/tool loop. <code>github.com/dector/ufo/pkg/ai</code> defines the backend interface and provider-neutral types. <code>github.com/dector/ufo/pkg/ai/openai</code> handles the Responses wire format and streaming. The public tool interface lives in <code>github.com/dector/ufo/pkg/tools</code>, and each built-in tool lives in its own subpackage.</p>
   </section>
 
   <section id="sessions">
@@ -117,31 +117,32 @@ thread := conversation.DefaultThread()</code></pre>
 
   <section id="tools">
     <h2>Tool selection and execution</h2>
-    <p>Pass tool implementations to <code>WithModelBackend</code> to register them in the default runner’s catalog. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host</code>), <code>ListFiles</code> (<code>ufo:listfiles+host</code>), <code>Bash</code> (<code>ufo:bash+host</code>), and <code>Edit</code> (<code>ufo:edit+host</code>).</p>
-    <pre><code>read, listFiles := tools.Read(), tools.ListFiles() <span class="go-comment">// import "github.com/dector/ufo/pkg/tools"</span>
+    <p>Pass tool implementations to <code>WithModelBackend</code> to register them in the default runner’s catalog. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host/v1.0</code>), <code>ListFiles</code> (<code>ufo:listfiles+host/v1.0</code>), <code>Bash</code> (<code>ufo:bash+host/v1.0</code>), and <code>Edit</code> (<code>ufo:edit+host/v1.0</code>).</p>
+    <pre><code><span class="go-comment">// Import github.com/dector/ufo/pkg/tools/read and github.com/dector/ufo/pkg/tools/listfiles.</span>
+readTool, listTool := read.New(), listfiles.New()
 h, err := ufo.NewBuilder().WithInMemoryStore().
-    WithModelBackend(client, read, listFiles).Build()
+    WithModelBackend(client, readTool, listTool).Build()
 <span class="go-comment">// After checking err:</span>
 session := h.Session(ufo.SessionOptions{
     Model: ufo.Model{ID: modelID},
-    Tools: ufo.Tools(read, listFiles),
+    Tools: ufo.Tools(readTool, listTool),
 })
 builder := session.ConversationBuilder()
 <span class="go-comment">// builder.Build(ctx) inherits both tools.</span>
-<span class="go-comment">// builder.WithTools(read).Build(ctx) selects only Read.</span>
+<span class="go-comment">// builder.WithTools(readTool).Build(ctx) selects only Read.</span>
 conversation, err := builder.WithNoTools().Build(ctx)</code></pre>
-    <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs, so register the corresponding implementations again when reopening the store. A custom runner can get the effective IDs from <code>ufo.ToolsFromContext(ctx)</code> and resolve them itself.</p>
-    <p>The default runner sends the selected tool definitions to the backend without adding them to the system prompt. With live parts enabled, it saves each call before running the tool and saves the result before sending it back to the model under the original call ID. It caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits.</p>
+    <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs, so register compatible implementations when reopening it. The default runner requires the same namespace, name, variant, and major version, then picks the highest registered minor version at or above the saved minimum. Legacy unversioned IDs are read as <code>v1.0</code>. A custom runner can get the effective IDs from <code>ufo.ToolsFromContext(ctx)</code> and resolve them itself.</p>
+    <p>The default runner sends the selected tool definitions to the backend without adding them to the system prompt. With live parts enabled, it saves each call before running the tool and saves the result before sending it back to the model under the original call ID. It caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits, or <a href="tools/README.md#write-a-custom-tool">write your own tool</a>.</p>
     <h3 id="tool-workdir">Tool working directory</h3>
     <p>Set <code>SessionOptions.Workdir</code> as the default for <code>Bash</code>, <code>Read</code>, <code>ListFiles</code>, and <code>Edit</code>. Set <code>ConversationBuilder.WithWorkdir(path)</code> to override it when creating a conversation:</p>
     <pre><code>session := h.Session(ufo.SessionOptions{
-    Tools:   ufo.Tools(read, listFiles),
+    Tools:   ufo.Tools(readTool, listTool),
     Workdir: "/projects",
 })
 conversation, err := session.ConversationBuilder().WithWorkdir("my-app").Build(ctx)
 <span class="go-comment">// Tools in this conversation use /projects/my-app.</span></code></pre>
     <p>A relative session path is resolved against the process directory when the session is created. A relative conversation path is resolved at <code>Build</code> against the session workdir, or the process directory if the session has none. Explicit overrides are saved as absolute paths and survive reopening. An empty override inherits the session used to open the conversation. If neither is set, each tool uses the process directory captured when it was created.</p>
-    <p>The directory is a starting point, not a sandbox. It does not change the process directory, and the built-in tools report missing or inaccessible directories when they need to use them. Custom runners can read the effective setting with <code>ufo.WorkdirFromContext(ctx)</code>; an empty result means tools use their own defaults.</p>
+    <p>The directory is a starting point, not a sandbox. It does not change the process directory, and the built-in tools report missing or inaccessible directories when they need to use them. Custom tools can read the effective setting with <code>tools.WorkdirFromContext(ctx)</code>, and custom runners can use <code>ufo.WorkdirFromContext(ctx)</code>. An empty result means tools use their own defaults.</p>
   </section>
 
   <section id="lifecycle">

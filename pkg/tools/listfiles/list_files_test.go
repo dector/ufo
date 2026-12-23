@@ -1,4 +1,4 @@
-package tools
+package listfiles
 
 import (
 	"encoding/json"
@@ -22,7 +22,7 @@ func TestListFilesPaths(t *testing.T) {
 		}
 	}
 	t.Chdir(dir)
-	list := ListFiles()
+	list := New()
 	t.Chdir(t.TempDir())
 
 	absoluteArgs, err := json.Marshal(map[string]string{"path": subdir})
@@ -55,7 +55,7 @@ func TestListFilesRejectsInvalidInput(t *testing.T) {
 	if err := os.WriteFile("file.txt", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	list := ListFiles()
+	list := New()
 	for _, args := range []string{
 		`{`, `null`, `{"path":null}`, `{"path":""}`, `{"path":1}`,
 		`{"path":".","recursive":true}`, `{"path":"missing"}`, `{"path":"file.txt"}`,

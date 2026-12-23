@@ -14,7 +14,7 @@ import (
 
 	"github.com/dector/ufo/pkg/ai/openai"
 	"github.com/dector/ufo/pkg/harness"
-	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/read"
 )
 
 func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
@@ -43,7 +43,7 @@ func checkReadRoundTrip(t *testing.T, path, apiKey string, status ufo.ToolCallSt
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := tools.Read()
+	read := read.New()
 	options := llmSessionOptions(ufo.Model{ID: "test-model"}, read)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {

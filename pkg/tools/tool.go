@@ -1,10 +1,9 @@
-// Package tools provides built-in tools that applications can give to a runner.
+// Package tools defines the contract for built-in and application-defined tools.
 package tools
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/dector/ufo/internal/workdir"
 	"github.com/dector/ufo/pkg/ai"
@@ -21,39 +20,18 @@ type InputField = ai.InputField
 // InputSchema describes the input object independently of a provider's wire format.
 type InputSchema = ai.InputSchema
 
-// Tool groups a tool's model declaration and its executable handler.
-type Tool struct {
-	ID          ToolID
-	Name        string
-	Description string
-	InputSchema InputSchema
-
-	run func(context.Context, json.RawMessage) (string, error)
+// Tool describes an executable tool that can be offered to a model.
+type Tool interface {
+	// ID returns the stable identity and version of this implementation.
+	ID() ToolID
+	// Definition returns the model-facing name, description, and input schema.
+	Definition() ai.ToolDefinition
+	// Run validates and executes the model's JSON arguments and respects cancellation.
+	Run(ctx context.Context, args json.RawMessage) (string, error)
 }
 
-// Definition returns the model-facing description of the tool, without its handler.
-func (t Tool) Definition() ai.ToolDefinition {
-	return ai.ToolDefinition{
-		Name:        t.Name,
-		Description: t.Description,
-		InputSchema: t.InputSchema,
-	}
-}
-
-// Run executes the tool with the model's JSON arguments.
-func (t Tool) Run(ctx context.Context, args json.RawMessage) (string, error) {
-	if t.run == nil {
-		return "", errors.New("ufo: tool has no handler")
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return t.run(ctx, args)
-}
-
-func effectiveWorkdir(ctx context.Context, fallback string, fallbackErr error) (string, error) {
-	if dir := workdir.FromContext(ctx); dir != "" {
-		return dir, nil
-	}
-	return fallback, fallbackErr
+// WorkdirFromContext returns the configured turn working directory, or an empty
+// string if the tool should use its own default. The directory is not a sandbox.
+func WorkdirFromContext(ctx context.Context) string {
+	return workdir.FromContext(ctx)
 }

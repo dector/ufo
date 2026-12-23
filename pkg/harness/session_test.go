@@ -10,6 +10,7 @@ import (
 
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/read"
 )
 
 func TestConversationSystemPromptSurvivesReopening(t *testing.T) {
@@ -201,7 +202,7 @@ func TestSessionModelSettings(t *testing.T) {
 func TestConversationToolSelectionSurvivesReopening(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "conversations.db")
-	read := tools.Read()
+	read := read.New()
 	received := make(chan []tools.ToolID, 1)
 	runner := runnerFunc(func(ctx context.Context, _, input string) (string, error) {
 		received <- ufo.ToolsFromContext(ctx)
@@ -242,9 +243,9 @@ func TestConversationToolSelectionSurvivesReopening(t *testing.T) {
 		session ufo.Session
 		want    []tools.ToolID
 	}{
-		{"inherits Read", inherited, withRead, []tools.ToolID{read.ID}},
+		{"inherits Read", inherited, withRead, []tools.ToolID{read.ID()}},
 		{"inherits no tools", inherited, withoutRead, nil},
-		{"keeps explicit Read", selected, withoutRead, []tools.ToolID{read.ID}},
+		{"keeps explicit Read", selected, withoutRead, []tools.ToolID{read.ID()}},
 		{"keeps opt-out", disabled, withRead, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

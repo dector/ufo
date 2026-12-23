@@ -78,9 +78,9 @@ func (b conversationBuilder) WithModel(model Model) ConversationBuilder {
 
 func (b conversationBuilder) WithTools(first tools.Tool, rest ...tools.Tool) ConversationBuilder {
 	ids := make([]tools.ToolID, 1, 1+len(rest))
-	ids[0] = first.ID
+	ids[0] = first.ID()
 	for _, tool := range rest {
-		ids = append(ids, tool.ID)
+		ids = append(ids, tool.ID())
 	}
 	b.options.ToolIDs = ids
 	return b
@@ -97,7 +97,7 @@ func selectedToolIDs(selection []tools.Tool) []tools.ToolID {
 	}
 	ids := make([]tools.ToolID, len(selection))
 	for i, tool := range selection {
-		ids[i] = tool.ID
+		ids[i] = tool.ID()
 	}
 	return ids
 }

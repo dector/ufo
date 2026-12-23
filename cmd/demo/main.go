@@ -16,6 +16,10 @@ import (
 
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/bash"
+	"github.com/dector/ufo/pkg/tools/edit"
+	"github.com/dector/ufo/pkg/tools/listfiles"
+	"github.com/dector/ufo/pkg/tools/read"
 )
 
 type chatState uint8
@@ -43,7 +47,7 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	selection := []tools.Tool{tools.Read(), tools.ListFiles(), tools.Bash(), tools.Edit()}
+	selection := []tools.Tool{read.New(), listfiles.New(), bash.New(), edit.New()}
 	builder := ufo.NewBuilder().WithModelBackend(client, selection...)
 	fmt.Fprintln(out, "Host Read, ListFiles, Bash, and Edit are enabled. Bash and Edit run with your permissions, without confirmation. Tool arguments and output may be sent to the model provider and saved in the transcript.")
 	return runChatWithBuilder(ctx, in, out, builder, llmSessionOptions(model, selection...), "LLM demo", "LLM", true)

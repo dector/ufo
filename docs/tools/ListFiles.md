@@ -1,6 +1,6 @@
 # ListFiles
 
-`ListFiles` lists the immediate entries in a host directory, including hidden entries. Its internal ID is `ufo:listfiles+host`; the model calls it `ListFiles`.
+`ListFiles` lists the immediate entries in a host directory, including hidden entries. Its internal ID is `ufo:listfiles+host/v1.0`; the model calls it `ListFiles`.
 
 | Arguments | Behavior |
 | --- | --- |
@@ -12,6 +12,6 @@ The result is a JSON array sorted by entry name, for example `[".gitignore","doc
 
 In the [real demo](../arch.html#quickstart), type `/new` and ask the model to list a directory. The tool uses the process's OS permissions, not a sandbox. Directory listings may be sent to the model provider and saved in the transcript, so use a directory whose names are safe to share.
 
-To use it in Go, pass `tools.ListFiles()` to `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
+In Go, import `github.com/dector/ufo/pkg/tools/listfiles` and pass `listfiles.New()` to `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
 
 [Back to the tool index](README.md)

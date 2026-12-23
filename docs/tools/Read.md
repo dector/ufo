@@ -1,6 +1,6 @@
 # Read
 
-`Read` returns the full contents of a regular UTF-8 text file. Its internal ID is `ufo:read+host`; the model calls it `Read`.
+`Read` returns the full contents of a regular UTF-8 text file. Its internal ID is `ufo:read+host/v1.0`; the model calls it `Read`.
 
 ## Try it in the demo
 
@@ -35,19 +35,19 @@ There is no line range, tilde expansion, or sandbox. A working directory is a st
 ```go
 import (
     "github.com/dector/ufo/pkg/harness"
-    "github.com/dector/ufo/pkg/tools"
+    "github.com/dector/ufo/pkg/tools/read"
 )
 
 // Register Read with the default runner, then select it for the session.
-read := tools.Read()
-h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client, read).Build()
+readTool := read.New()
+h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client, readTool).Build()
 // After checking err:
 session := h.Session(ufo.SessionOptions{
     Model: ufo.Model{ID: modelID},
-    Tools: ufo.Tools(read),
+    Tools: ufo.Tools(readTool),
 })
 ```
 
-A conversation inherits the session's selection unless it calls `WithTools(read)` or `WithNoTools()`. The explicit choice survives reopening. See [tool selection and execution](../arch.html#tools) for the runner's role.
+A conversation inherits the session's selection unless it calls `WithTools(readTool)` or `WithNoTools()`. The explicit choice survives reopening. See [tool selection and execution](../arch.html#tools) for the runner's role.
 
 [Back to the tool index](README.md)

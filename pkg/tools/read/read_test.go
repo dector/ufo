@@ -1,6 +1,6 @@
 //go:build unix
 
-package tools
+package read
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ func TestReadPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	read := Read()
+	read := New()
 	t.Chdir(t.TempDir())
 
 	for _, path := range []string{"fixture.txt", "./fixture.txt", path} {
@@ -30,7 +30,7 @@ func TestReadPaths(t *testing.T) {
 }
 
 func TestReadWholeFileOrError(t *testing.T) {
-	read := Read()
+	read := New()
 	for _, tc := range []struct {
 		name string
 		text string
@@ -60,7 +60,7 @@ func TestReadWholeFileOrError(t *testing.T) {
 }
 
 func TestReadRejectsInvalidInput(t *testing.T) {
-	read := Read()
+	read := New()
 	for _, args := range []string{`{`, `{}`, `{"path":null}`, `{"path":""}`, `{"path":1}`, `{"path":"file","start_line":1}`} {
 		if got, err := read.Run(t.Context(), json.RawMessage(args)); err == nil || got != "" {
 			t.Errorf("Run(%s) = %q, %v; want an argument error and no output", args, got, err)

@@ -1,4 +1,4 @@
-package tools
+package listfiles
 
 import (
 	"bytes"
@@ -7,24 +7,42 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/ai"
+	"github.com/dector/ufo/pkg/tools"
 )
 
-// ListFiles returns the host directory listing tool. Relative paths start at
+type lister struct {
+	fallback workdir.Fallback
+}
+
+// New returns the host directory listing tool. Relative paths start at
 // the turn workdir, or the directory at tool creation if none is set. It is not sandboxed.
-func ListFiles() Tool {
-	workdir, workdirErr := os.Getwd()
-	return Tool{
-		ID:          ToolID{Namespace: "ufo", Name: "listfiles", Variant: "host", Major: 1},
+func New() tools.Tool {
+	return lister{fallback: workdir.CaptureFallback()}
+}
+
+func (lister) ID() tools.ToolID {
+	return tools.ToolID{Namespace: "ufo", Name: "listfiles", Variant: "host", Major: 1}
+}
+
+func (lister) Definition() ai.ToolDefinition {
+	return ai.ToolDefinition{
 		Name:        "ListFiles",
 		Description: "List immediate directory entries, including hidden ones, as a sorted JSON array of names. Directories end with /. Omit path to list the working directory.",
-		InputSchema: InputSchema{Fields: []InputField{
-			{Name: "path", Type: InputString, Description: "Absolute host directory path or path relative to the working directory"},
+		InputSchema: ai.InputSchema{Fields: []ai.InputField{
+			{Name: "path", Type: ai.InputString, Description: "Absolute host directory path or path relative to the working directory"},
 		}},
-		run: func(ctx context.Context, args json.RawMessage) (string, error) {
-			dir, err := effectiveWorkdir(ctx, workdir, workdirErr)
-			return runListFiles(ctx, args, dir, err)
-		},
 	}
+}
+
+func (t lister) Run(ctx context.Context, args json.RawMessage) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	dir, err := t.fallback.Resolve(ctx)
+	return runListFiles(ctx, args, dir, err)
 }
 
 func runListFiles(ctx context.Context, args json.RawMessage, workdir string, workdirErr error) (string, error) {

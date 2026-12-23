@@ -1,6 +1,6 @@
 # Bash
 
-`Bash` runs a non-interactive Bash command on the host. Its internal ID is `ufo:bash+host`; the model calls it `Bash`. Bash must be available on `PATH`.
+`Bash` runs a non-interactive Bash command on the host. Its internal ID is `ufo:bash+host/v1.0`; the model calls it `Bash`. Bash must be available on `PATH`.
 
 | Arguments | Behavior |
 | --- | --- |
@@ -15,6 +15,6 @@ Each command has a 60-second timeout. If the tool times out, the result includes
 
 The [real demo](../arch.html#quickstart) enables Bash without per-command confirmation. **Bash is not sandboxed.** It runs with the demo user's permissions and can access files outside the starting directory, modify data, or use the network if the host permits it. Output may be sent to the model provider and saved in the transcript. Only run the demo where those permissions and data are safe to expose.
 
-To use it in Go, pass `tools.Bash()` to `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
+In Go, import `github.com/dector/ufo/pkg/tools/bash` and pass `bash.New()` to `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
 
 [Back to the tool index](README.md)
