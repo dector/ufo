@@ -304,15 +304,22 @@ REASONING=medium</code></pre>
     <span class="go-string">"fmt"</span>
     <span class="go-string">"log"</span>
 
-    <span class="go-string">"ufo"</span>
-    <span class="go-string">"ufo/internal/ufake"</span>
+    <span class="go-string">"github.com/dector/ufo/pkg/harness"</span>
 )
+
+<span class="go-keyword">type</span> fixedRunner <span class="go-keyword">struct</span>{}
+
+<span class="go-keyword">func</span> (fixedRunner) Run(context.Context, string, string, []ufo.HistoryTurn) (ufo.RunResult, error) {
+    <span class="go-keyword">return</span> ufo.RunResult{
+        Steps: []ufo.TurnStep{ufo.AssistantStep{Text: <span class="go-string">"fake reply"</span>}},
+    }, nil
+}
 
 <span class="go-keyword">func</span> main() {
     ctx := context.Background()
     h, err := ufo.NewBuilder().
         WithInMemoryStore().
-        WithRunner(ufake.NewRunner(<span class="go-string">"fake reply"</span>)).
+        WithRunner(fixedRunner{}).
         Build()
     <span class="go-keyword">if</span> err != nil {
         log.Fatal(err)
