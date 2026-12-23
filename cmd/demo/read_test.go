@@ -23,23 +23,30 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	if err := os.WriteFile("fixture.txt", []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
-	checkReadRoundTrip(t, "fixture.txt", "test-key", ufo.ToolCallSucceeded, func(output string) bool {
-		return output == contents
+	t.Run("whole file", func(t *testing.T) {
+		checkReadRoundTrip(t, map[string]any{"path": "fixture.txt"}, "test-key", ufo.ToolCallSucceeded, func(output string) bool {
+			return output == contents
+		})
+	})
+	t.Run("line range", func(t *testing.T) {
+		checkReadRoundTrip(t, map[string]any{"path": "fixture.txt", "start_line": 2, "end_line": 2}, "test-key", ufo.ToolCallSucceeded, func(output string) bool {
+			return output == "utf-8: café\n"
+		})
 	})
 }
 
 func TestDefaultRunnerRedactsAPIKeyFromToolErrors(t *testing.T) {
 	const apiKey = "fixture-secret-key"
 	t.Chdir(t.TempDir())
-	checkReadRoundTrip(t, "missing-"+apiKey, apiKey, ufo.ToolCallFailed, func(output string) bool {
+	checkReadRoundTrip(t, map[string]any{"path": "missing-" + apiKey}, apiKey, ufo.ToolCallFailed, func(output string) bool {
 		return strings.HasPrefix(output, "Failed: ") && strings.Contains(output, "missing-[redacted]") && !strings.Contains(output, apiKey)
 	})
 }
 
-func checkReadRoundTrip(t *testing.T, path, apiKey string, status ufo.ToolCallStatus, wantOutput func(string) bool) {
+func checkReadRoundTrip(t *testing.T, input map[string]any, apiKey string, status ufo.ToolCallStatus, wantOutput func(string) bool) {
 	t.Helper()
 	const callID = "call_read"
-	args, err := json.Marshal(map[string]string{"path": path})
+	args, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}

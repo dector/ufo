@@ -12,7 +12,10 @@ import (
 // InputType describes the kind of value a tool input accepts.
 type InputType = ai.InputType
 
-const InputString = ai.InputString
+const (
+	InputString  = ai.InputString
+	InputInteger = ai.InputInteger
+)
 
 // InputField describes one named input to a tool.
 type InputField = ai.InputField

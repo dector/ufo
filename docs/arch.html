@@ -117,7 +117,7 @@ thread := conversation.DefaultThread()</code></pre>
 
   <section id="tools">
     <h2>Tool selection and execution</h2>
-    <p>Pass a registry to <code>WithToolRegistry</code> to make its implementations available to the default runner. <code>WithModelBackend</code> configures only the model backend. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host/v1.0</code>), <code>ListFiles</code> (<code>ufo:listfiles+host/v1.0</code>), <code>Bash</code> (<code>ufo:bash+host/v1.0</code>), and <code>Edit</code> (<code>ufo:edit+host/v1.0</code>).</p>
+    <p>Pass a registry to <code>WithToolRegistry</code> to make its implementations available to the default runner. <code>WithModelBackend</code> configures only the model backend. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host/v1.1</code>), <code>ListFiles</code> (<code>ufo:listfiles+host/v1.0</code>), <code>Bash</code> (<code>ufo:bash+host/v1.0</code>), and <code>Edit</code> (<code>ufo:edit+host/v1.0</code>).</p>
     <pre><code><span class="go-comment">// Import github.com/dector/ufo/pkg/tools/read and github.com/dector/ufo/pkg/tools/listfiles.</span>
 readTool, listTool := read.New(), listfiles.New()
 registry := ufo.NewToolRegistry(readTool, listTool)

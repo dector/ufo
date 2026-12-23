@@ -16,6 +16,8 @@ func EncodeResponsesTool(def ai.ToolDefinition) (map[string]any, error) {
 		switch field.Type {
 		case ai.InputString:
 			wireType = "string"
+		case ai.InputInteger:
+			wireType = "integer"
 		default:
 			return nil, fmt.Errorf("Responses tool %q: unsupported input type %d for field %q", def.Name, field.Type, field.Name)
 		}

@@ -1,6 +1,6 @@
 # Read
 
-`Read` returns the full contents of a regular UTF-8 text file. Its internal ID is `ufo:read+host/v1.0`; the model calls it `Read`.
+`Read` returns the full contents or an inclusive line range of a regular UTF-8 text file. Its internal ID is `ufo:read+host/v1.1`; the model calls it `Read`. Existing v1.0 selections can use v1.1.
 
 ## Try it in the demo
 
@@ -19,16 +19,16 @@ Type `/new`, then ask the model to use `Read` on the printed path. You should se
 
 ## Input and output
 
-The only argument is a non-empty `path` string, for example `{"path":"./notes.txt"}`.
+`path` is required. Paths can be absolute host paths or relative to the [effective working directory](../arch.html#tool-workdir). In the demo, that's the directory where you launched it.
 
-| Input | Behavior |
+| Example | Behavior |
 | --- | --- |
-| `notes.txt` or `./notes.txt` | Relative to the [effective working directory](../arch.html#tool-workdir). In the demo, that's the directory where you launched it. |
-| `/tmp/notes.txt` | Absolute path on the host. |
-| A regular UTF-8 file up to 64 KiB (65,536 bytes) | Returns the entire file unchanged, including empty files and original line endings. |
-| A larger file, invalid UTF-8, NUL bytes, or a non-regular file | Fails with a reason, without returning partial contents. |
+| `{"path":"./notes.txt"}` | Returns the entire file unchanged, including an empty file. Files over 64 KiB (65,536 bytes) fail without returning partial content. |
+| `{"path":"./notes.txt","start_line":10,"end_line":20}` | Returns lines 10 through 20, inclusive, even if the whole file exceeds 64 KiB. Both bounds must be positive JSON integers, with `start_line` no greater than `end_line`. |
 
-There is no line range, tilde expansion, or sandbox. A working directory is a starting point for relative paths, not a filesystem boundary.
+Lines are split on LF, and original bytes are preserved, including CRLF and an unterminated final line. `end_line` past EOF is clamped; `start_line` past EOF is an error. For range reads, the 64 KiB limit and UTF-8/NUL checks apply only to the selected bytes. An oversized range (including a single oversized line) returns an error, not partial content. Non-regular files are rejected in either mode.
+
+There is no tilde expansion or sandbox. A working directory is a starting point for relative paths, not a filesystem boundary.
 
 ## Select it in Go
 

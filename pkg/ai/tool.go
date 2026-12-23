@@ -4,7 +4,10 @@ package ai
 // InputType describes the kind of value a tool input accepts.
 type InputType uint8
 
-const InputString InputType = 1
+const (
+	InputString  InputType = 1
+	InputInteger InputType = 2
+)
 
 // InputField describes one named input to a tool.
 type InputField struct {
