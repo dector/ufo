@@ -20,6 +20,7 @@ type HarnessBuilder interface {
 	WithInMemoryStore() HarnessBuilder
 	// WithModelBackend configures the default runner and its tool catalog.
 	// Sessions and conversations still select which tools to offer.
+	// Build rejects nil tools, invalid or duplicate IDs, and custom tools in the ufo namespace.
 	// Do not combine a backend with a custom runner.
 	WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder
 	// WithRunner configures a custom runner instead of a model backend.
@@ -106,7 +107,11 @@ func (b *builder) Build() (Harness, error) {
 		if runner != nil {
 			return nil, errors.New("ufo: builder cannot use both a model backend and a custom runner")
 		}
-		runner = engine.New(b.backend, b.toolCatalog...)
+		defaultRunner, err := engine.New(b.backend, b.toolCatalog...)
+		if err != nil {
+			return nil, err
+		}
+		runner = defaultRunner
 	}
 	return b.inner.WithRunner(runner).Build()
 }

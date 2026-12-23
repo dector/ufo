@@ -11,6 +11,7 @@ import (
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/read"
 )
 
 type workspaceTool struct{ id tools.ToolID }
@@ -32,6 +33,37 @@ type modelTurnFunc func(context.Context, []ai.ToolResult, func(string)) (ai.Comp
 
 func (f modelTurnFunc) Next(ctx context.Context, results []ai.ToolResult, onText func(string)) (ai.Completion, error) {
 	return f(ctx, results, onText)
+}
+
+func TestBuildRejectsInvalidToolCatalogBeforeOpeningStore(t *testing.T) {
+	builtin := read.New()
+	custom := workspaceTool{tools.ToolID{Namespace: "example", Name: "workspace", Major: 1}}
+	for _, tc := range []struct {
+		name    string
+		catalog []tools.Tool
+		want    string
+	}{
+		{"nil tool", []tools.Tool{nil}, "tool catalog entry 1 is nil"},
+		{"typed nil tool", []tools.Tool{(*workspaceTool)(nil)}, "tool catalog entry 1 is nil"},
+		{"invalid ID", []tools.Tool{workspaceTool{}}, "invalid tool ID"},
+		{"duplicate ID", []tools.Tool{custom, custom}, `duplicate tool ID "example:workspace/v1.0"`},
+		{"custom reserved ID", []tools.Tool{workspaceTool{builtin.ID()}}, "namespace reserved for built-in tools"},
+		{"wrapped built-in", []tools.Tool{struct{ tools.Tool }{builtin}}, "namespace reserved for built-in tools"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := modelBackendFunc(func(ai.Request) (ai.Turn, error) {
+				t.Fatal("Build called the model backend")
+				return nil, nil
+			})
+			_, err := ufo.NewBuilder().WithStoreProvider(func(ufo.StoreArgs) (ufo.HistoryStore, func() error, error) {
+				t.Fatal("Build opened the store before rejecting the catalog")
+				return nil, nil, nil
+			}).WithModelBackend(backend, tc.catalog...).Build()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Build() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestCustomToolUsesHighestCompatibleMinor(t *testing.T) {

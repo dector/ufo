@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"unicode/utf8"
 
+	"github.com/dector/ufo/internal/builtintool"
 	"github.com/dector/ufo/internal/workdir"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/tools"
@@ -24,11 +25,11 @@ type reader struct {
 // New returns the host file tool. Relative paths start at the turn workdir,
 // or the directory at tool creation if none is set. It is not sandboxed.
 func New() tools.Tool {
-	return reader{fallback: workdir.CaptureFallback()}
+	return builtintool.Wrap(reader{fallback: workdir.CaptureFallback()})
 }
 
 func (reader) ID() tools.ToolID {
-	return tools.ToolID{Namespace: "ufo", Name: "read", Variant: "host", Major: 1}
+	return tools.ToolID{Namespace: builtintool.Namespace, Name: "read", Variant: "host", Major: 1}
 }
 
 func (reader) Definition() ai.ToolDefinition {

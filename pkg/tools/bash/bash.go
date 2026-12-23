@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dector/ufo/internal/builtintool"
 	"github.com/dector/ufo/internal/workdir"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/tools"
@@ -27,11 +28,11 @@ type shell struct {
 // New returns a non-interactive host shell tool. It starts in the turn
 // workdir, or the directory at tool creation if none is set. It is not sandboxed.
 func New() tools.Tool {
-	return shell{fallback: workdir.CaptureFallback()}
+	return builtintool.Wrap(shell{fallback: workdir.CaptureFallback()})
 }
 
 func (shell) ID() tools.ToolID {
-	return tools.ToolID{Namespace: "ufo", Name: "bash", Variant: "host", Major: 1}
+	return tools.ToolID{Namespace: builtintool.Namespace, Name: "bash", Variant: "host", Major: 1}
 }
 
 func (shell) Definition() ai.ToolDefinition {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dector/ufo/internal/builtintool"
 	"github.com/dector/ufo/internal/workdir"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/tools"
@@ -23,11 +24,11 @@ type editor struct {
 // Relative paths start at the turn workdir, or the directory at tool creation.
 // It is not sandboxed.
 func New() tools.Tool {
-	return editor{fallback: workdir.CaptureFallback()}
+	return builtintool.Wrap(editor{fallback: workdir.CaptureFallback()})
 }
 
 func (editor) ID() tools.ToolID {
-	return tools.ToolID{Namespace: "ufo", Name: "edit", Variant: "host", Major: 1}
+	return tools.ToolID{Namespace: builtintool.Namespace, Name: "edit", Variant: "host", Major: 1}
 }
 
 func (editor) Definition() ai.ToolDefinition {

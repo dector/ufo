@@ -55,4 +55,6 @@ func (Greeting) Run(ctx context.Context, args json.RawMessage) (string, error) {
 
 Register a `greeting.Greeting{}` value with `WithModelBackend`, then select it through `SessionOptions.Tools` or `WithTools`. Registration alone does not offer a tool to the model.
 
+Use your own namespace for custom tools. The `ufo` namespace is reserved for tools returned directly by UFO's built-in constructors. If you wrap a built-in in your own tool, give the wrapper its own ID outside `ufo`. Before opening the store, `Build()` rejects nil tools, invalid IDs, duplicate full IDs, and custom tools in the `ufo` namespace. Different versions of a tool can be registered together.
+
 IDs use `namespace:name+variant/vMAJOR.MINOR`; the variant is optional. For example, `example:greet/v1.0` has no variant. Increase the major version for breaking changes and the minor version for backward-compatible updates. A conversation that selects `v1.2` can use `v1.2` or a newer `v1` implementation, but not `v1.1` or `v2.0`. The runner chooses the highest compatible minor and reports an error if none is registered. Legacy unversioned IDs are read as `v1.0`.

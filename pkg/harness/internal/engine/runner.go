@@ -4,8 +4,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 
+	"github.com/dector/ufo/internal/builtintool"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness/internal/core"
 	"github.com/dector/ufo/pkg/tools"
@@ -21,13 +24,38 @@ type Runner struct {
 
 var _ core.EventRunner = Runner{}
 
-// New creates a runner with the given backend and tool catalog.
-func New(backend ai.Backend, catalog ...tools.Tool) Runner {
+// New validates the tool catalog and creates a runner with the given backend.
+func New(backend ai.Backend, catalog ...tools.Tool) (Runner, error) {
 	registry := make(map[tools.ToolID]tools.Tool, len(catalog))
-	for _, tool := range catalog {
-		registry[tool.ID()] = tool
+	for i, tool := range catalog {
+		if nilTool(tool) {
+			return Runner{}, fmt.Errorf("ufo: tool catalog entry %d is nil", i+1)
+		}
+		id := tool.ID()
+		if _, err := id.MarshalText(); err != nil {
+			return Runner{}, fmt.Errorf("ufo: tool catalog entry %d: %w", i+1, err)
+		}
+		if id.Namespace == builtintool.Namespace && !builtintool.IsBuiltin(tool) {
+			return Runner{}, fmt.Errorf("ufo: tool %q uses a namespace reserved for built-in tools", id)
+		}
+		if _, exists := registry[id]; exists {
+			return Runner{}, fmt.Errorf("ufo: duplicate tool ID %q", id)
+		}
+		registry[id] = tool
 	}
-	return Runner{backend: backend, toolRegistry: registry}
+	return Runner{backend: backend, toolRegistry: registry}, nil
+}
+
+func nilTool(tool tools.Tool) bool {
+	value := reflect.ValueOf(tool)
+	switch value.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
 }
 
 func (r Runner) Run(ctx context.Context, conversationID, input string, history []core.HistoryTurn) (core.RunResult, error) {

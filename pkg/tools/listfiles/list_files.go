@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dector/ufo/internal/builtintool"
 	"github.com/dector/ufo/internal/workdir"
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/tools"
@@ -20,11 +21,11 @@ type lister struct {
 // New returns the host directory listing tool. Relative paths start at
 // the turn workdir, or the directory at tool creation if none is set. It is not sandboxed.
 func New() tools.Tool {
-	return lister{fallback: workdir.CaptureFallback()}
+	return builtintool.Wrap(lister{fallback: workdir.CaptureFallback()})
 }
 
 func (lister) ID() tools.ToolID {
-	return tools.ToolID{Namespace: "ufo", Name: "listfiles", Variant: "host", Major: 1}
+	return tools.ToolID{Namespace: builtintool.Namespace, Name: "listfiles", Variant: "host", Major: 1}
 }
 
 func (lister) Definition() ai.ToolDefinition {
