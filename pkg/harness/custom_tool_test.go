@@ -58,7 +58,7 @@ func TestBuildRejectsInvalidToolCatalogBeforeOpeningStore(t *testing.T) {
 			_, err := ufo.NewBuilder().WithStoreProvider(func(ufo.StoreArgs) (ufo.HistoryStore, func() error, error) {
 				t.Fatal("Build opened the store before rejecting the catalog")
 				return nil, nil, nil
-			}).WithModelBackend(backend, tc.catalog...).Build()
+			}).WithModelBackend(backend).WithToolRegistry(ufo.NewToolRegistry(tc.catalog...)).Build()
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Build() error = %v, want %q", err, tc.want)
 			}
@@ -100,8 +100,9 @@ func TestCustomToolUsesHighestCompatibleMinor(t *testing.T) {
 			tool := func(variant string, major, minor uint32) tools.Tool {
 				return workspaceTool{tools.ToolID{Namespace: "example", Name: "workspace", Variant: variant, Major: major, Minor: minor}}
 			}
-			h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(backend,
-				tool("", 1, 5), tool("", 1, 2), tool("", 1, 1), tool("", 2, 9), tool("other", 1, 9)).Build()
+			h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(backend).
+				WithToolRegistry(ufo.NewToolRegistry(
+					tool("", 1, 5), tool("", 1, 2), tool("", 1, 1), tool("", 2, 9), tool("other", 1, 9))).Build()
 			if err != nil {
 				t.Fatal(err)
 			}

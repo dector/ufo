@@ -8,6 +8,7 @@ import (
 	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness/internal/core"
 	"github.com/dector/ufo/pkg/harness/internal/engine"
+	"github.com/dector/ufo/pkg/harness/internal/toolregistry"
 	"github.com/dector/ufo/pkg/tools"
 )
 
@@ -19,11 +20,12 @@ type HarnessBuilder interface {
 	WithSQLiteStore(path string) HarnessBuilder
 	// WithInMemoryStore selects a fresh private SQLite store for writable mode.
 	WithInMemoryStore() HarnessBuilder
-	// WithModelBackend configures the default runner and its tool catalog.
+	// WithModelBackend configures the default runner. Do not combine it with a custom runner.
+	WithModelBackend(backend ai.Backend) HarnessBuilder
+	// WithToolRegistry sets the tools available to the default runner.
 	// Sessions and conversations still select which tools to offer.
 	// Build rejects nil tools, invalid or duplicate IDs, and custom tools in the ufo namespace.
-	// Do not combine a backend with a custom runner.
-	WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder
+	WithToolRegistry(registry ToolRegistry) HarnessBuilder
 	// WithRunner configures a custom runner instead of a model backend.
 	WithRunner(runner Runner) HarnessBuilder
 	// WithAutoAbandonOnFind marks stale running turns when FindConversation
@@ -35,11 +37,22 @@ type HarnessBuilder interface {
 	MustBuild() Harness
 }
 
+// ToolRegistry lists the implementations available to the default runner.
+// The zero value registers no tools.
+type ToolRegistry struct {
+	entries []tools.Tool
+}
+
+// NewToolRegistry collects tools for WithToolRegistry. Build validates the entries.
+func NewToolRegistry(entries ...tools.Tool) ToolRegistry {
+	return ToolRegistry{entries: slices.Clone(entries)}
+}
+
 type builder struct {
-	inner       core.HarnessBuilder
-	runner      Runner
-	backend     ai.Backend
-	toolCatalog []tools.Tool
+	inner    core.HarnessBuilder
+	runner   Runner
+	backend  ai.Backend
+	registry ToolRegistry
 }
 
 // NewBuilder creates a builder for a writable or read-only core.
@@ -83,9 +96,13 @@ func storeWithCleanup(store ReadOnlySQLiteStore, err error) (HistoryStore, func(
 	return store, store.Close, nil
 }
 
-func (b *builder) WithModelBackend(backend ai.Backend, catalog ...tools.Tool) HarnessBuilder {
+func (b *builder) WithModelBackend(backend ai.Backend) HarnessBuilder {
 	b.backend = backend
-	b.toolCatalog = slices.Clone(catalog)
+	return b
+}
+
+func (b *builder) WithToolRegistry(registry ToolRegistry) HarnessBuilder {
+	b.registry = registry
 	return b
 }
 
@@ -110,11 +127,11 @@ func (b *builder) Build() (Harness, error) {
 		if runner != nil {
 			return nil, errors.New("ufo: builder cannot use both a model backend and a custom runner")
 		}
-		defaultRunner, err := engine.New(b.backend, b.toolCatalog...)
+		registry, err := toolregistry.New(b.registry.entries)
 		if err != nil {
 			return nil, err
 		}
-		runner = defaultRunner
+		runner = engine.New(b.backend, registry)
 	}
 	return b.inner.WithRunner(runner).Build()
 }

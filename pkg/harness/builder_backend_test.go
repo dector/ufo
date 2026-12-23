@@ -31,7 +31,7 @@ func TestBuilderUsesDefaultRunnerForModelBackend(t *testing.T) {
 		}
 		return textModelTurn("done"), nil
 	})
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(backend, tool).Build()
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(backend).WithToolRegistry(ufo.NewToolRegistry(tool)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

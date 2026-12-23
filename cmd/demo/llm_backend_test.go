@@ -61,7 +61,7 @@ func TestLlmRunnerWithInjectedBackend(t *testing.T) {
 			}
 		}), nil
 	}
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(modelBackendFunc(start), tool).Build()
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(modelBackendFunc(start)).WithToolRegistry(ufo.NewToolRegistry(tool)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

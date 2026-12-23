@@ -86,7 +86,7 @@ func checkReadRoundTrip(t *testing.T, path, apiKey string, status ufo.ToolCallSt
 	t.Cleanup(backend.Close)
 
 	client := openai.NewClient(backend.URL, apiKey)
-	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client, read).Build()
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client).WithToolRegistry(ufo.NewToolRegistry(read)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
