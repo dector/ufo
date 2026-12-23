@@ -43,9 +43,9 @@ func runDemo(ctx context.Context, in io.Reader, out io.Writer, real bool) error 
 	if err != nil {
 		return err
 	}
-	selection := []tools.Tool{tools.Read(), tools.ListFiles(), tools.Bash()}
+	selection := []tools.Tool{tools.Read(), tools.ListFiles(), tools.Bash(), tools.Edit()}
 	builder := ufo.NewBuilder().WithModelBackend(client, selection...)
-	fmt.Fprintln(out, "Host Read, ListFiles, and Bash are enabled. Bash runs with your permissions, without confirmation. Tool output may be sent to the model provider and saved in the transcript.")
+	fmt.Fprintln(out, "Host Read, ListFiles, Bash, and Edit are enabled. Bash and Edit run with your permissions, without confirmation. Tool arguments and output may be sent to the model provider and saved in the transcript.")
 	return runChatWithBuilder(ctx, in, out, builder, llmSessionOptions(model, selection...), "LLM demo", "LLM", true)
 }
 

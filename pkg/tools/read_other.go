@@ -8,5 +8,5 @@ import (
 )
 
 func openHostFile(string) (*os.File, error) {
-	return nil, errors.New("host Read is only supported on Unix")
+	return nil, errors.New("opening host files is only supported on Unix")
 }
