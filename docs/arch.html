@@ -290,7 +290,7 @@ h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client).Build()
 <span class="go-keyword">defer</span> h.Close(ctx)
 session := h.Session(ufo.SessionOptions{Model: ufo.Model{ID: modelID}})</code></pre>
     <p>Use <code>WithRunner</code> instead of <code>WithModelBackend</code> if your application needs custom execution. See <a href="#tools">tool selection and execution</a> for configuring the default runner’s tool catalog.</p>
-    <h3>Run the demo with a model backend</h3>
+    <h3 id="demo">Run the demo with a model backend</h3>
     <p>From the repository root, <code>go run ./cmd/demo</code> starts in echo mode. To use an OpenAI-compatible backend, put these settings in <code>.env.local</code> in the working directory. The repository ignores this file; don't commit your API key.</p>
     <pre><code>OPENAPI_URL=https://example.invalid/v1
 API_KEY=replace-me
@@ -298,6 +298,7 @@ MODEL=replace-me
 REASONING=medium</code></pre>
     <p>Replace the URL, key, and model with your backend settings. Use a base URL without <code>/responses</code>; the demo appends it to call the Responses API. The demo sets <code>MODEL</code> and optional <code>REASONING</code> on its session, not as harness defaults. The runner sends them as <code>model</code> and, when set, <code>reasoning.effort</code>. The real demo sets a session default of “You are a minimalistic AI-based assistant.” and sends the effective thread prompt as <code>instructions</code>.</p>
     <p>Run <code>go run ./cmd/demo --real</code>, then type <code>/new</code> to open a thread. The real demo enables <a href="tools/Read.md">Read</a>, <a href="tools/ListFiles.md">ListFiles</a>, <a href="tools/Bash.md">Bash</a>, and <a href="tools/Edit.md">Edit</a>. Relative paths start at the directory you launched the demo from. <strong>These tools are not sandboxed.</strong> Bash and Edit run with your OS permissions and do not ask for confirmation. Tool arguments and output can be sent to the model provider and saved in the transcript. Only run the real demo where those permissions and data are safe to expose.</p>
+    <p>The real demo also enables <a href="tools/CodeMode.md">CodeMode</a> with <code>$.print(...values)</code>. Printed values appear as escaped local chat lines; they are not returned to the model or added to the transcript as output.</p>
     <p>The demo sends user and assistant messages from completed turns followed by the new message. It previews streamed assistant text on interactive terminals and prints saved tool summaries and replies. Press Ctrl+C during an active turn to request cancellation. Connection errors give troubleshooting hints without printing the API key or full URL.</p>
     <h3>Build a harness with a fixed-reply runner</h3>
     <p>From the repository root, use a Go toolchain that satisfies <code>go.mod</code>. Create <code>cmd/try-ufo/main.go</code> with the following code, then run <code>go run ./cmd/try-ufo</code>. It prints the saved exchange from the conversation’s history.</p>

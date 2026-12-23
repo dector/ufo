@@ -6,6 +6,7 @@
 | [Edit](Edit.md) | Replace one exact text match or explicitly create a host file without overwriting. |
 | [ListFiles](ListFiles.md) | List immediate host directory entries, including hidden ones. |
 | [Bash](Bash.md) | Run a non-interactive Bash command on the host. |
+| [CodeMode](CodeMode.md) | Run sandboxed JavaScript and discover host-registered `$` output functions. |
 
 - [Tool selection and execution](../arch.html#tools)
 - [Deferred tool improvements](todo.md)
