@@ -15,16 +15,32 @@ type builtin struct {
 	implementation tools.Tool
 }
 
+type resultBuiltin struct{ builtin }
+
 // Wrap marks a tool constructed inside UFO as a built-in.
 func Wrap(tool tools.Tool) tools.Tool {
-	return builtin{implementation: tool}
+	t := builtin{implementation: tool}
+	if _, ok := tool.(tools.ResultTool); ok {
+		return resultBuiltin{t}
+	}
+	return t
 }
 
 // IsBuiltin checks the exact wrapper type so embedding a built-in in a custom
 // tool does not confer built-in status.
 func IsBuiltin(tool tools.Tool) bool {
-	t, ok := tool.(builtin)
-	return ok && t.implementation != nil
+	switch t := tool.(type) {
+	case builtin:
+		return t.implementation != nil
+	case resultBuiltin:
+		return t.implementation != nil
+	default:
+		return false
+	}
+}
+
+func (t resultBuiltin) RunWithResult(ctx context.Context, args json.RawMessage) (tools.Result, error) {
+	return t.implementation.(tools.ResultTool).RunWithResult(ctx, args)
 }
 
 func (t builtin) ID() tools.ToolID              { return t.implementation.ID() }

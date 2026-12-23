@@ -30,13 +30,13 @@ func New() tools.Tool {
 }
 
 func (reader) ID() tools.ToolID {
-	return tools.ToolID{Namespace: builtintool.Namespace, Name: "read", Variant: "host", Major: 1, Minor: 1}
+	return tools.ToolID{Namespace: builtintool.Namespace, Name: "read", Variant: "host", Major: 1, Minor: 2}
 }
 
 func (reader) Definition() ai.ToolDefinition {
 	return ai.ToolDefinition{
 		Name:        "Read",
-		Description: "Read an entire UTF-8 text file or an inclusive line range, up to 64 KiB of output. Relative paths start at the working directory.",
+		Description: "Read UTF-8 text (whole file or an inclusive line range, up to 64 KiB), or attach a still PNG, JPEG, GIF, or WebP image (whole file only, up to 4 MiB and 4096 pixels per side). Relative paths start at the working directory.",
 		InputSchema: ai.InputSchema{Fields: []ai.InputField{
 			{Name: "path", Type: ai.InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
 			{Name: "start_line", Type: ai.InputInteger, Description: "First line to return (1-based, inclusive); requires end_line"},
@@ -46,68 +46,92 @@ func (reader) Definition() ai.ToolDefinition {
 }
 
 func (t reader) Run(ctx context.Context, args json.RawMessage) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	dir, err := t.fallback.Resolve(ctx)
-	return runRead(ctx, args, dir, err)
+	result, err := t.run(ctx, args, false)
+	return result.Text, err
 }
 
-func runRead(ctx context.Context, args json.RawMessage, workdir string, workdirErr error) (string, error) {
+func (t reader) RunWithResult(ctx context.Context, args json.RawMessage) (tools.Result, error) {
+	return t.run(ctx, args, true)
+}
+
+func (t reader) run(ctx context.Context, args json.RawMessage, allowImages bool) (tools.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return tools.Result{}, err
+	}
+	dir, err := t.fallback.Resolve(ctx)
+	return runRead(ctx, args, dir, err, allowImages)
+}
+
+func runRead(ctx context.Context, args json.RawMessage, workdir string, workdirErr error, allowImages bool) (tools.Result, error) {
 	var fields map[string]json.RawMessage
 	var path string
 	if err := json.Unmarshal(args, &fields); err != nil ||
 		json.Unmarshal(fields["path"], &path) != nil || path == "" {
-		return "", errors.New("Read requires a non-empty string path")
+		return tools.Result{}, errors.New("Read requires a non-empty string path")
 	}
 	var start, end int64
 	if len(fields) != 1 {
 		if len(fields) != 3 || json.Unmarshal(fields["start_line"], &start) != nil ||
 			json.Unmarshal(fields["end_line"], &end) != nil || start < 1 || end < start {
-			return "", errors.New("Read accepts only path and an optional pair of integers: 1 <= start_line <= end_line")
+			return tools.Result{}, errors.New("Read accepts only path and an optional pair of integers: 1 <= start_line <= end_line")
 		}
 	}
 	if !filepath.IsAbs(path) {
 		if workdirErr != nil {
-			return "", errors.New("Read could not determine the working directory; use an absolute path")
+			return tools.Result{}, errors.New("Read could not determine the working directory; use an absolute path")
 		}
 		path = filepath.Join(workdir, path)
 	}
 
 	file, err := hostfile.Open(path)
 	if err != nil {
-		return "", err
+		return tools.Result{}, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return "", err
+		return tools.Result{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("Read requires a regular file")
+		return tools.Result{}, errors.New("Read requires a regular file")
+	}
+	var input io.Reader = file
+	if allowImages {
+		buffered := bufio.NewReader(file)
+		header, err := buffered.Peek(12)
+		if err != nil && err != io.EOF {
+			return tools.Result{}, err
+		}
+		if mime := imageMIME(header); mime != "" {
+			if start != 0 {
+				return tools.Result{}, errors.New("Read does not accept line ranges for images")
+			}
+			return readImage(ctx, buffered, mime)
+		}
+		input = buffered
 	}
 	var data []byte
 	if start == 0 {
-		data, err = io.ReadAll(io.LimitReader(file, readMaxBytes+1))
+		data, err = io.ReadAll(io.LimitReader(input, readMaxBytes+1))
 	} else {
-		data, err = readLineRange(ctx, file, start, end)
+		data, err = readLineRange(ctx, input, start, end)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return tools.Result{}, err
 	}
 	if err != nil {
-		return "", err
+		return tools.Result{}, err
 	}
 	if len(data) > readMaxBytes {
-		return "", errors.New("file exceeds the 64 KiB Read limit")
+		return tools.Result{}, errors.New("file exceeds the 64 KiB Read limit")
 	}
 	if !utf8.Valid(data) {
-		return "", errors.New("file is not valid UTF-8")
+		return tools.Result{}, errors.New("file is not valid UTF-8")
 	}
 	if bytes.IndexByte(data, 0) >= 0 {
-		return "", errors.New("file contains NUL bytes")
+		return tools.Result{}, errors.New("file contains NUL bytes")
 	}
-	return string(data), nil
+	return tools.Result{Text: string(data)}, nil
 }
 
 func readLineRange(ctx context.Context, file io.Reader, start, end int64) ([]byte, error) {

@@ -13,6 +13,7 @@ import (
 	"iter"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -36,13 +37,21 @@ var llmHTTPClient = &http.Client{
 // Client streams model replies from an OpenAI Responses-compatible endpoint.
 // A client can be shared across turns.
 type Client struct {
-	endpoint string
-	apiKey   string
+	endpoint       string
+	apiKey         string
+	textOnlyModels []string
 }
 
 // NewClient creates a client for the full Responses endpoint URL.
 func NewClient(endpoint, apiKey string) Client {
 	return Client{endpoint: endpoint, apiKey: apiKey}
+}
+
+// WithTextOnlyModels returns a client that replaces image attachments with text
+// placeholders for the given model IDs. Other models are sent images as usual.
+func (c Client) WithTextOnlyModels(models ...string) Client {
+	c.textOnlyModels = slices.Clone(models)
+	return c
 }
 
 // FormatErrorText sanitizes error details and redacts the client's API key.
@@ -115,8 +124,9 @@ func (t *Turn) Next(ctx context.Context, results []ai.ToolResult, onText func(st
 func (t *Turn) NextIter(ctx context.Context, results []ai.ToolResult) iter.Seq2[ai.StreamEvent, error] {
 	return func(yield func(ai.StreamEvent, error) bool) {
 		request := t.request
+		textOnly := slices.Contains(t.client.textOnlyModels, request.Model)
 		for _, result := range results {
-			output, err := encodeToolOutput(result)
+			output, err := encodeToolOutput(result, textOnly)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -156,9 +166,17 @@ type responseToolOutputContent struct {
 	ImageURL string `json:"image_url,omitempty"`
 }
 
-func encodeToolOutput(result ai.ToolResult) (responseToolOutput, error) {
+func encodeToolOutput(result ai.ToolResult, textOnly bool) (responseToolOutput, error) {
 	output := responseToolOutput{Type: "function_call_output", CallID: result.CallID, Output: result.Output}
 	if result.Attachments == nil || len(result.Attachments.Images) == 0 {
+		return output, nil
+	}
+	if textOnly {
+		const placeholder = "[Image attachments omitted: this model is configured for text input only.]"
+		output.Output = placeholder
+		if result.Output != "" {
+			output.Output = result.Output + "\n\n" + placeholder
+		}
 		return output, nil
 	}
 

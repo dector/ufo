@@ -6,6 +6,7 @@ require (
 	github.com/MoeForge/moejs v0.2.0-alpha.1
 	github.com/dector/kdly v0.0.0-20261213085454-19c2a92adb68
 	github.com/matoous/go-nanoid/v2 v2.1.0
+	golang.org/x/image v0.45.0
 	golang.org/x/term v0.47.0
 	modernc.org/sqlite v1.64.0
 )

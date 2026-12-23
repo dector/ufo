@@ -19,12 +19,13 @@ func loadOpenAIClient(path string) (openai.Client, ufo.Model, error) {
 	defer file.Close()
 
 	var model ufo.Model
-	var baseURL, apiKey string
+	var baseURL, apiKey, imageInput string
 	fields := map[string]*string{
-		"OPENAPI_URL": &baseURL,
-		"API_KEY":     &apiKey,
-		"MODEL":       &model.ID,
-		"REASONING":   &model.Effort,
+		"OPENAPI_URL":       &baseURL,
+		"API_KEY":           &apiKey,
+		"MODEL":             &model.ID,
+		"REASONING":         &model.Effort,
+		"MODEL_IMAGE_INPUT": &imageInput,
 	}
 
 	// Accept literal KEY=value pairs, with optional surrounding quotes.
@@ -64,5 +65,13 @@ func loadOpenAIClient(path string) (openai.Client, ufo.Model, error) {
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" || base.User != nil || base.Fragment != "" {
 		return openai.Client{}, ufo.Model{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
 	}
-	return openai.NewClient(base.JoinPath("responses").String(), apiKey), model, nil
+	client := openai.NewClient(base.JoinPath("responses").String(), apiKey)
+	switch imageInput {
+	case "", "true":
+	case "false":
+		client = client.WithTextOnlyModels(model.ID)
+	default:
+		return openai.Client{}, ufo.Model{}, fmt.Errorf("%s: MODEL_IMAGE_INPUT must be true or false", path)
+	}
+	return client, model, nil
 }
