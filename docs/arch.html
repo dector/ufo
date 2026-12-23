@@ -117,20 +117,22 @@ thread := conversation.DefaultThread()</code></pre>
 
   <section id="tools">
     <h2>Tool selection and execution</h2>
-    <p>Pass tool implementations to <code>WithModelBackend</code> to register them in the default runner’s catalog. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host/v1.0</code>), <code>ListFiles</code> (<code>ufo:listfiles+host/v1.0</code>), <code>Bash</code> (<code>ufo:bash+host/v1.0</code>), and <code>Edit</code> (<code>ufo:edit+host/v1.0</code>).</p>
+    <p>Pass a registry to <code>WithToolRegistry</code> to make its implementations available to the default runner. <code>WithModelBackend</code> configures only the model backend. Registration does not enable a tool: select tools for a session or conversation separately. Each tool has an internal ID, model-facing name, description, input schema, and handler. The host tools are <code>Read</code> (<code>ufo:read+host/v1.0</code>), <code>ListFiles</code> (<code>ufo:listfiles+host/v1.0</code>), <code>Bash</code> (<code>ufo:bash+host/v1.0</code>), and <code>Edit</code> (<code>ufo:edit+host/v1.0</code>).</p>
     <pre><code><span class="go-comment">// Import github.com/dector/ufo/pkg/tools/read and github.com/dector/ufo/pkg/tools/listfiles.</span>
 readTool, listTool := read.New(), listfiles.New()
+registry := ufo.NewToolRegistry(readTool, listTool)
 h, err := ufo.NewBuilder().WithInMemoryStore().
-    WithModelBackend(client, readTool, listTool).Build()
+    WithModelBackend(client).WithToolRegistry(registry).Build()
 <span class="go-comment">// After checking err:</span>
 session := h.Session(ufo.SessionOptions{
     Model: ufo.Model{ID: modelID},
-    Tools: ufo.Tools(readTool, listTool),
+    Tools: registry.All(),
 })
 builder := session.ConversationBuilder()
 <span class="go-comment">// builder.Build(ctx) inherits both tools.</span>
 <span class="go-comment">// builder.WithTools(readTool).Build(ctx) selects only Read.</span>
 conversation, err := builder.WithNoTools().Build(ctx)</code></pre>
+    <p>Use a <a href="tools/README.md#register-and-select-tools">named registry</a> to select a subset with <code>ByName</code>.</p>
     <p>When building the harness, <code>Build()</code> rejects nil tools, invalid IDs, duplicate full IDs, and custom tools in the reserved <code>ufo</code> namespace before opening the store. Different versions of a tool can be registered together.</p>
     <p>Explicit conversation selections, including <code>WithNoTools()</code>, survive reopening. The store saves only tool IDs, so register compatible implementations when reopening it. The default runner requires the same namespace, name, variant, and major version, then picks the highest registered minor version at or above the saved minimum. Legacy unversioned IDs are read as <code>v1.0</code>. A custom runner can get the effective IDs from <code>ufo.ToolsFromContext(ctx)</code> and resolve them itself.</p>
     <p>The default runner sends the selected tool definitions to the backend without adding them to the system prompt. With live parts enabled, it saves each call before running the tool and saves the result before sending it back to the model under the original call ID. It caps a turn at eight calls and does not replay raw tool results in later turns. See the <a href="tools/README.md">tool index</a> for usage and limits, or <a href="tools/README.md#write-a-custom-tool">write your own tool</a>.</p>

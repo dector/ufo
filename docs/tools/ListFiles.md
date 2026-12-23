@@ -12,6 +12,6 @@ The result is a JSON array sorted by entry name, for example `[".gitignore","doc
 
 In the [real demo](../arch.html#quickstart), type `/new` and ask the model to list a directory. The tool uses the process's OS permissions, not a sandbox. Directory listings may be sent to the model provider and saved in the transcript, so use a directory whose names are safe to share.
 
-In Go, import `github.com/dector/ufo/pkg/tools/listfiles` and pass `listfiles.New()` to `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
+In Go, import `github.com/dector/ufo/pkg/tools/listfiles` and register `listfiles.New()` with `WithToolRegistry` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
 
 [Back to the tool index](README.md)

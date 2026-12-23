@@ -44,6 +44,6 @@ Omit `mode` or set it to `"replace"`.
 
 On success, `Edit` reports whether it replaced a match or created a file, without echoing the contents.
 
-In Go, import `github.com/dector/ufo/pkg/tools/edit` and register `edit.New()` with `WithModelBackend` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
+In Go, import `github.com/dector/ufo/pkg/tools/edit` and register `edit.New()` with `WithToolRegistry` and select it for the session or conversation. See [tool selection and execution](../arch.html#tools).
 
 [Back to the tool index](README.md)

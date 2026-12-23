@@ -40,7 +40,10 @@ import (
 
 // Register Read with the default runner, then select it for the session.
 readTool := read.New()
-h, err := ufo.NewBuilder().WithInMemoryStore().WithModelBackend(client, readTool).Build()
+h, err := ufo.NewBuilder().WithInMemoryStore().
+    WithModelBackend(client).
+    WithToolRegistry(ufo.NewToolRegistry(readTool)).
+    Build()
 // After checking err:
 session := h.Session(ufo.SessionOptions{
     Model: ufo.Model{ID: modelID},

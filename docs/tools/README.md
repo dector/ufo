@@ -53,7 +53,24 @@ func (Greeting) Run(ctx context.Context, args json.RawMessage) (string, error) {
 }
 ```
 
-Register a `greeting.Greeting{}` value with `WithModelBackend`, then select it through `SessionOptions.Tools` or `WithTools`. Registration alone does not offer a tool to the model.
+## Register and select tools
+
+Pass a registry to `WithToolRegistry` on the harness builder. `WithModelBackend` takes only the backend. Registration alone does not offer a tool to the model: select tools through `SessionOptions.Tools` or the conversation builder's `WithTools`.
+
+Use `ufo.NewToolRegistry(greeting.Greeting{})` if you don't need aliases. For selection by name, use a registry builder:
+
+```go
+registry := ufo.NewToolRegistryBuilder().
+    WithTool("greet", greeting.Greeting{}).
+    MustBuild()
+builder := ufo.NewBuilder().WithModelBackend(client).WithToolRegistry(registry)
+
+selection, err := registry.ByName("greet")
+// After checking err, set SessionOptions.Tools to selection.
+// Use registry.All() instead to select every registered tool in registration order.
+```
+
+Aliases are local to the registry and do not change tool IDs or model-facing names. `ByName` preserves the requested order and returns an error for an unknown alias. Use `Build()` instead of `MustBuild()` to handle blank or duplicate alias errors without panicking.
 
 Use your own namespace for custom tools. The `ufo` namespace is reserved for tools returned directly by UFO's built-in constructors. If you wrap a built-in in your own tool, give the wrapper its own ID outside `ufo`. Before opening the store, `Build()` rejects nil tools, invalid IDs, duplicate full IDs, and custom tools in the `ufo` namespace. Different versions of a tool can be registered together.
 
