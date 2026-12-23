@@ -8,8 +8,7 @@ import (
 
 	"github.com/dector/ufo/pkg/ai/openai"
 	ufo "github.com/dector/ufo/pkg/harness"
-	"github.com/dector/ufo/pkg/tools/listfiles"
-	"github.com/dector/ufo/pkg/tools/read"
+	"github.com/dector/ufo/pkg/tools/builtin"
 )
 
 // 1. Set the API endpoint, credentials, and model settings.
@@ -34,7 +33,7 @@ func describe(ctx context.Context) error {
 
 	// 2. Build the harness with an in-memory store and register the tools it can run.
 	// These read-only tools are not sandboxed. Use only in a trusted checkout.
-	tools := ufo.Tools(listfiles.New(), read.New())
+	tools := ufo.Tools(builtin.Ls(), builtin.Read())
 	harness, err := ufo.NewBuilder().
 		WithInMemoryStore().
 		WithModelBackend(openai.NewClient(responsesURL, apiKey), tools...).
