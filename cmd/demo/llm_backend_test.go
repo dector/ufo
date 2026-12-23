@@ -1,0 +1,78 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"ufo"
+	"ufo/pkg/ai"
+	"ufo/pkg/tools"
+)
+
+type modelTurnFunc func(context.Context, []ai.ToolResult, func(string)) (ai.Completion, error)
+
+func (f modelTurnFunc) Next(ctx context.Context, results []ai.ToolResult, onText func(string)) (ai.Completion, error) {
+	return f(ctx, results, onText)
+}
+
+func TestLlmRunnerWithInjectedBackend(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "fixture.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args, err := json.Marshal(map[string]string{"path": dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := tools.ListFiles()
+	const callID = "list-1"
+	runner := LlmRunner{
+		toolRegistry: map[tools.ToolID]tools.Tool{tool.ID: tool},
+		startTurn: func(req ai.Request) (modelTurn, error) {
+			if len(req.Tools) != 1 || req.Tools[0].Name != tool.Name {
+				t.Errorf("offered tools = %+v, want %s", req.Tools, tool.Name)
+			}
+			step := 0
+			return modelTurnFunc(func(_ context.Context, results []ai.ToolResult, _ func(string)) (ai.Completion, error) {
+				step++
+				switch step {
+				case 1:
+					if len(results) != 0 {
+						t.Errorf("initial results = %+v, want none", results)
+					}
+					return ai.Completion{ToolCalls: []ai.ToolCall{{ID: callID, Name: tool.Name, Arguments: args}}}, nil
+				case 2:
+					want := []ai.ToolResult{{CallID: callID, Output: `["fixture.txt"]`}}
+					if !slices.Equal(results, want) {
+						t.Errorf("tool results = %+v, want %+v", results, want)
+					}
+					return ai.Completion{Text: "done"}, nil
+				default:
+					return ai.Completion{}, errors.New("unexpected third model call")
+				}
+			}), nil
+		},
+	}
+	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close(context.Background()) })
+	ctx := t.Context()
+	conversation, err := h.Session(llmSessionOptions(ufo.Model{ID: "fake"}, tool)).ConversationBuilder().Build(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := conversation.DefaultThread().TrySubmit(ctx, "List the fixture directory").Turn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := turn.Wait(ctx); reply != "done" || err != nil {
+		t.Fatalf("Wait() = %q, %v, want done, nil", reply, err)
+	}
+}

@@ -66,7 +66,7 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 
 	read := tools.Read()
 	runner := LlmRunner{
-		client:       openai.NewClient(backend.URL, "test"),
+		startTurn:    openAIStarter(openai.NewClient(backend.URL, "test")),
 		apiKey:       "test",
 		toolRegistry: map[tools.ToolID]tools.Tool{read.ID: read},
 	}

@@ -1,24 +1,25 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
-	"net/url"
-	"os"
 	"strings"
 
 	"ufo"
 	"ufo/pkg/ai"
-	"ufo/pkg/ai/openai"
 	"ufo/pkg/tools"
 )
 
 const maxLlmToolCalls = 8
 
+type modelTurn interface {
+	Next(ctx context.Context, results []ai.ToolResult, onText func(string)) (ai.Completion, error)
+}
+
+type startModelTurn func(ai.Request) (modelTurn, error)
+
 type LlmRunner struct {
-	client       openai.Client
+	startTurn    startModelTurn
 	apiKey       string
 	toolRegistry map[tools.ToolID]tools.Tool
 }
@@ -65,7 +66,10 @@ func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, hi
 	}
 	request.Messages = append(request.Messages, ai.Message{Role: "user", Text: input})
 
-	turn, err := r.client.NewTurn(request)
+	if r.startTurn == nil {
+		return ufo.AssistantStep{}, errors.New("LLM runner has no model backend")
+	}
+	turn, err := r.startTurn(request)
 	if err != nil {
 		return ufo.AssistantStep{}, err
 	}
@@ -121,62 +125,4 @@ func (r LlmRunner) RunWithEvents(ctx context.Context, _ string, input string, hi
 			results = append(results, ai.ToolResult{CallID: call.ID, Output: output})
 		}
 	}
-}
-
-func loadLlmRunner(path string) (LlmRunner, ufo.Model, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return LlmRunner{}, ufo.Model{}, err
-	}
-	defer file.Close()
-
-	var runner LlmRunner
-	var model ufo.Model
-	var baseURL string
-	fields := map[string]*string{
-		"OPENAPI_URL": &baseURL,
-		"API_KEY":     &runner.apiKey,
-		"MODEL":       &model.ID,
-		"REASONING":   &model.Effort,
-	}
-
-	// Accept literal KEY=value pairs, with optional surrounding quotes.
-	scanner := bufio.NewScanner(file)
-	for line := 1; scanner.Scan(); line++ {
-		text := strings.TrimSpace(scanner.Text())
-		if text == "" || strings.HasPrefix(text, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(text, "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" {
-			return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s:%d: expected KEY=value", path, line)
-		}
-		field, known := fields[key]
-		if !known {
-			continue
-		}
-		value = strings.TrimSpace(value)
-		if value != "" && (value[0] == '\'' || value[0] == '"') {
-			if len(value) < 2 || value[len(value)-1] != value[0] {
-				return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s:%d: unclosed quoted value", path, line)
-			}
-			value = value[1 : len(value)-1]
-		}
-		*field = value
-	}
-	if err := scanner.Err(); err != nil {
-		return LlmRunner{}, ufo.Model{}, fmt.Errorf("read %s: %w", path, err)
-	}
-	for _, key := range []string{"OPENAPI_URL", "API_KEY", "MODEL"} {
-		if *fields[key] == "" {
-			return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s: %s is required", path, key)
-		}
-	}
-	base, err := url.Parse(baseURL)
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" || base.User != nil || base.Fragment != "" {
-		return LlmRunner{}, ufo.Model{}, fmt.Errorf("%s: OPENAPI_URL must be an HTTP(S) base URL without credentials or a fragment", path)
-	}
-	runner.client = openai.NewClient(base.JoinPath("responses").String(), runner.apiKey)
-	return runner, model, nil
 }
