@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"ufo/internal/errtext"
 	"ufo/pkg/ai"
@@ -16,8 +15,6 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 		return nil, nil
 	}
 	selected := make(map[string]tools.Tool, len(ids))
-	var prompt strings.Builder
-	prompt.WriteString("<tools>\n")
 	for _, id := range ids {
 		tool, ok := r.toolRegistry[id]
 		if !ok {
@@ -28,13 +25,7 @@ func (r Runner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string
 		}
 		request.Tools = append(request.Tools, tool.Definition())
 		selected[tool.Name] = tool
-		fmt.Fprintf(&prompt, "- %s: %s\n", tool.Name, tool.Description)
 	}
-	prompt.WriteString("</tools>")
-	if request.Instructions != "" {
-		request.Instructions += "\n\n"
-	}
-	request.Instructions += prompt.String()
 	return selected, nil
 }
 
@@ -54,8 +45,6 @@ func (r Runner) runTool(ctx context.Context, tool tools.Tool, call harness.ToolC
 		result.Status = harness.ToolCallFailed
 		result.Summary = "Failed: " + errtext.Safe(err.Error(), r.redactSecret, 400)
 		output = result.Summary
-	} else if tool.Name == "Read" {
-		result.Summary = fmt.Sprintf("Read %d bytes", len(output))
 	} else {
 		result.Summary = fmt.Sprintf("Returned %d bytes", len(output))
 	}

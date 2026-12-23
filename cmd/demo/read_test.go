@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
 
 	"ufo"
@@ -25,6 +24,8 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	if err := os.WriteFile("fixture.txt", []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
+	read := tools.Read()
+	options := llmSessionOptions(ufo.Model{ID: "test-model"}, read)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Input []struct {
@@ -44,8 +45,8 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 			return
 		}
 		if len(request.Tools) != 1 || request.Tools[0].Name != "Read" ||
-			!strings.Contains(request.Instructions, "<tools>\n- Read:") || request.Store {
-			t.Errorf("expected Read in tool declarations and prompt with store:false: %+v", request)
+			request.Instructions != options.SystemPrompt.Text() || request.Store {
+			t.Errorf("expected Read in tool declarations, unchanged system prompt, and store:false: %+v", request)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch len(request.Input) {
@@ -65,7 +66,6 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 
-	read := tools.Read()
 	runner := engine.New(openai.NewClient(backend.URL, "test").StartTurn, "test", read)
 	h, err := ufo.NewBuilder().WithInMemoryStore().WithRunner(runner).Build()
 	if err != nil {
@@ -73,7 +73,7 @@ func TestLlmRunnerReturnsReadOutputToModel(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = h.Close(context.Background()) })
 	ctx := t.Context()
-	conversation, err := h.Session(llmSessionOptions(ufo.Model{ID: "test-model"}, read)).ConversationBuilder().Build(ctx)
+	conversation, err := h.Session(options).ConversationBuilder().Build(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
