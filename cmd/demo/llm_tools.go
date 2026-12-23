@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	"ufo"
-	"ufo/pkg/ai/openai"
+	"ufo/internal/errtext"
+	"ufo/pkg/ai"
 	"ufo/pkg/tools"
 )
 
-func (r LlmRunner) selectTools(ids []tools.ToolID, request *responseRequest) (map[string]tools.Tool, error) {
+func (r LlmRunner) selectTools(ids []tools.ToolID, request *ai.Request) (map[string]tools.Tool, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -25,11 +26,7 @@ func (r LlmRunner) selectTools(ids []tools.ToolID, request *responseRequest) (ma
 		if _, exists := selected[tool.Name]; exists {
 			return nil, fmt.Errorf("multiple selected tools use the name %q", tool.Name)
 		}
-		declaration, err := openai.EncodeResponsesTool(tool.Definition())
-		if err != nil {
-			return nil, err
-		}
-		request.Tools = append(request.Tools, declaration)
+		request.Tools = append(request.Tools, tool.Definition())
 		selected[tool.Name] = tool
 		fmt.Fprintf(&prompt, "- %s: %s\n", tool.Name, tool.Description)
 	}
@@ -38,7 +35,6 @@ func (r LlmRunner) selectTools(ids []tools.ToolID, request *responseRequest) (ma
 		request.Instructions += "\n\n"
 	}
 	request.Instructions += prompt.String()
-	request.Include = []string{"reasoning.encrypted_content"} // Needed to replay reasoning with store:false.
 	return selected, nil
 }
 
@@ -56,7 +52,7 @@ func (r LlmRunner) runTool(ctx context.Context, tool tools.Tool, call ufo.ToolCa
 	result := ufo.ToolResultStep{CallID: call.ID, Status: ufo.ToolCallSucceeded}
 	if err != nil {
 		result.Status = ufo.ToolCallFailed
-		result.Summary = "Failed: " + safeLlmErrorText(err.Error(), r.apiKey, 400)
+		result.Summary = "Failed: " + errtext.Safe(err.Error(), r.apiKey, 400)
 		output = result.Summary
 	} else if tool.Name == "Read" {
 		result.Summary = fmt.Sprintf("Read %d bytes", len(output))

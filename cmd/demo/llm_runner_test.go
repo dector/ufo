@@ -17,10 +17,15 @@ func TestLlmRunnerUsesSessionModelAndConversationPrompt(t *testing.T) {
 	ctx := context.Background()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Model        string                 `json:"model"`
-			Reasoning    *responseReasoning     `json:"reasoning"`
-			Instructions *string                `json:"instructions"`
-			Input        []responseInputMessage `json:"input"`
+			Model     string `json:"model"`
+			Reasoning *struct {
+				Effort string `json:"effort"`
+			} `json:"reasoning"`
+			Instructions *string `json:"instructions"`
+			Input        []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"input"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
