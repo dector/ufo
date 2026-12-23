@@ -22,9 +22,10 @@ func (s *sqliteStore) LookupConversation(ctx context.Context, uid string) (core.
 	var info core.ConversationInfo
 	var toolIDs string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT t.uid, c.model_provider, c.model_id, c.model_effort, c.tool_ids
+		SELECT t.uid, c.model_provider, c.model_id, c.model_effort, c.tool_ids, c.workdir
 		FROM conversations c JOIN threads t ON t.conversation_uid = c.uid AND t.is_default = 1
-		WHERE c.uid = ?`, uid).Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort, &toolIDs)
+		WHERE c.uid = ?`, uid).
+		Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort, &toolIDs, &info.Workdir)
 	if errors.Is(err, sql.ErrNoRows) {
 		return core.ConversationInfo{}, core.ErrConversationNotFound
 	}
@@ -51,9 +52,9 @@ func (s *sqliteStore) CreateConversation(ctx context.Context, options core.Conve
 	conversationID, err := insertUID(func(id string) error {
 		var saved string
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO conversations(uid, model_provider, model_id, model_effort, tool_ids) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT(uid) DO NOTHING RETURNING uid`,
-			id, options.Model.Provider, options.Model.ID, options.Model.Effort, string(toolIDs)).Scan(&saved)
+			INSERT INTO conversations(uid, model_provider, model_id, model_effort, tool_ids, workdir)
+			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO NOTHING RETURNING uid`,
+			id, options.Model.Provider, options.Model.ID, options.Model.Effort, string(toolIDs), options.Workdir).Scan(&saved)
 	})
 	if err != nil {
 		return core.ConversationIDs{}, err

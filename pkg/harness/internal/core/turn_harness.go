@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"sync"
 
+	"ufo/internal/workdir"
 	"ufo/pkg/tools"
 )
 
@@ -23,10 +25,17 @@ type turnHarness struct {
 func (h *turnHarness) IsReadOnly() bool { return false }
 
 func (h *turnHarness) Session(options SessionOptions) Session {
-	return turnSession{
+	s := turnSession{
 		harness: h, model: options.Model, defaultPrompt: options.SystemPrompt,
 		toolIDs: selectedToolIDs(options.Tools),
 	}
+	if options.Workdir != "" {
+		s.workdir, s.workdirErr = filepath.Abs(options.Workdir)
+		if s.workdirErr != nil {
+			s.workdirErr = fmt.Errorf("ufo: resolve session workdir: %w", s.workdirErr)
+		}
+	}
+	return s
 }
 
 type turnSession struct {
@@ -34,6 +43,31 @@ type turnSession struct {
 	model         Model
 	defaultPrompt SystemPrompt
 	toolIDs       []tools.ToolID
+	workdir       string
+	workdirErr    error
+}
+
+func (s turnSession) resolveWorkdir(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), nil
+	}
+	if s.workdirErr != nil {
+		return "", s.workdirErr
+	}
+	if path == "" {
+		return s.workdir, nil
+	}
+	if s.workdir != "" {
+		if filepath.VolumeName(path) != "" {
+			return "", errors.New("ufo: relative conversation workdir must not name a volume")
+		}
+		return filepath.Join(s.workdir, path), nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("ufo: resolve conversation workdir: %w", err)
+	}
+	return abs, nil
 }
 
 func (s turnSession) ConversationBuilder() ConversationBuilder {
@@ -46,11 +80,18 @@ func (s turnSession) createConversation(ctx context.Context, options Conversatio
 		return nil, err
 	}
 	defer h.end()
+	dir, err := s.resolveWorkdir(options.Workdir)
+	if err != nil {
+		return nil, err
+	}
+	if options.Workdir != "" {
+		options.Workdir = dir
+	}
 	ids, err := h.store.CreateConversation(ctx, options)
 	if err != nil {
 		return nil, fmt.Errorf("ufo: create conversation: %w", err)
 	}
-	return s.conversation(ids.ConversationUID, ids.ThreadUID, options.Model, options.ToolIDs), nil
+	return s.conversation(ids.ConversationUID, ids.ThreadUID, options.Model, options.ToolIDs, dir), nil
 }
 
 func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversation, error) {
@@ -63,15 +104,19 @@ func (s turnSession) FindConversation(ctx context.Context, uid string) (Conversa
 	if err != nil {
 		return nil, err
 	}
+	dir, err := s.resolveWorkdir(info.Workdir)
+	if err != nil {
+		return nil, err
+	}
 	if h.autoAbandonOnFind {
 		if _, err := h.markAbandonedIfNeeded(ctx, uid, true); err != nil {
 			return nil, err
 		}
 	}
-	return s.conversation(uid, info.ThreadUID, info.Model, info.ToolIDs), nil
+	return s.conversation(uid, info.ThreadUID, info.Model, info.ToolIDs, dir), nil
 }
 
-func (s turnSession) conversation(uid, thread string, model Model, toolIDs []tools.ToolID) Conversation {
+func (s turnSession) conversation(uid, thread string, model Model, toolIDs []tools.ToolID, dir string) Conversation {
 	h := s.harness
 	if toolIDs == nil {
 		toolIDs = s.toolIDs
@@ -80,7 +125,7 @@ func (s turnSession) conversation(uid, thread string, model Model, toolIDs []too
 		threadReader:   threadReader{thread, &h.lifecycle, h.store},
 		session:        s,
 		conversationID: uid,
-		settings:       turnSettings{model: s.model.withOverrides(model), toolIDs: toolIDs},
+		settings:       turnSettings{model: s.model.withOverrides(model), toolIDs: toolIDs, workdir: dir},
 	}}
 }
 
@@ -134,6 +179,7 @@ type turnThread struct {
 type turnSettings struct {
 	model   Model
 	toolIDs []tools.ToolID
+	workdir string
 }
 
 func (s turnThread) SetSystemPrompt(ctx context.Context, prompt SystemPrompt) error {
@@ -258,6 +304,7 @@ func (h *turnHarness) runSteps(ctx context.Context, conversationID, threadID, in
 	runnerCtx := context.WithValue(ctx, modelContextKey{}, settings.model)
 	runnerCtx = context.WithValue(runnerCtx, toolsContextKey{}, settings.toolIDs)
 	runnerCtx = context.WithValue(runnerCtx, systemMessagesContextKey{}, messages)
+	runnerCtx = workdir.WithContext(runnerCtx, settings.workdir)
 	if runner, ok := h.runner.(StreamingRunner); ok && turn.parts != nil {
 		var saveErr error
 		save := func(step TurnStep) error {

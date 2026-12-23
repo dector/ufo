@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"ufo/internal/workdir"
 	"ufo/pkg/ai"
 )
 
@@ -51,4 +52,11 @@ func (t Tool) Run(ctx context.Context, args json.RawMessage) (string, error) {
 		return "", err
 	}
 	return t.run(ctx, args)
+}
+
+func effectiveWorkdir(ctx context.Context, fallback string, fallbackErr error) (string, error) {
+	if dir := workdir.FromContext(ctx); dir != "" {
+		return dir, nil
+	}
+	return fallback, fallbackErr
 }

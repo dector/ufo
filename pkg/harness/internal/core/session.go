@@ -21,6 +21,10 @@ type SessionOptions struct {
 	Model Model
 	// Tools selects the default tools for conversations without an explicit selection.
 	Tools []tools.Tool
+	// Workdir is the default working directory for tools. Relative paths are
+	// resolved against the process working directory when the session is created.
+	// Empty leaves tools to use their own defaults.
+	Workdir string
 	// SystemPrompt is the default for new conversations, not reopened ones.
 	SystemPrompt SystemPrompt
 }
@@ -44,6 +48,10 @@ type ConversationBuilder interface {
 	WithTools(first tools.Tool, rest ...tools.Tool) ConversationBuilder
 	// WithNoTools disables all tools for this conversation, overriding the session.
 	WithNoTools() ConversationBuilder
+	// WithWorkdir sets the working directory for this conversation. Relative paths
+	// are resolved at Build against the session workdir, or the process working
+	// directory if the session has none. Empty inherits the session.
+	WithWorkdir(path string) ConversationBuilder
 	// WithSystemPrompt replaces the session default, even with an empty prompt.
 	WithSystemPrompt(prompt SystemPrompt) ConversationBuilder
 	// Build saves a new empty conversation. A read-only session returns ErrReadOnly.
@@ -54,6 +62,7 @@ type ConversationBuilder interface {
 type ConversationOptions struct {
 	Model        Model          // Explicit override, without session defaults.
 	ToolIDs      []tools.ToolID // nil inherits the session; an empty selection disables tools.
+	Workdir      string         // Absolute override; empty inherits the session.
 	SystemPrompt SystemPrompt
 }
 
@@ -91,6 +100,11 @@ func selectedToolIDs(selection []tools.Tool) []tools.ToolID {
 		ids[i] = tool.ID
 	}
 	return ids
+}
+
+func (b conversationBuilder) WithWorkdir(path string) ConversationBuilder {
+	b.options.Workdir = path
+	return b
 }
 
 func (b conversationBuilder) WithSystemPrompt(prompt SystemPrompt) ConversationBuilder {

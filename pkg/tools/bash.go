@@ -16,8 +16,8 @@ const (
 	bashOutputLimit = 64 * 1024
 )
 
-// Bash returns a non-interactive host shell tool. It starts in the working
-// directory at creation time and is not sandboxed.
+// Bash returns a non-interactive host shell tool. It starts in the turn
+// workdir, or the directory at tool creation if none is set. It is not sandboxed.
 func Bash() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
@@ -28,7 +28,8 @@ func Bash() Tool {
 			{Name: "command", Type: InputString, Required: true, Description: "Bash command to execute"},
 		}},
 		run: func(ctx context.Context, args json.RawMessage) (string, error) {
-			return runBash(ctx, args, workdir, workdirErr)
+			dir, err := effectiveWorkdir(ctx, workdir, workdirErr)
+			return runBash(ctx, args, dir, err)
 		},
 	}
 }

@@ -53,6 +53,8 @@ func (b fakeConversationBuilder) WithTools(tools.Tool, ...tools.Tool) ufo.Conver
 
 func (b fakeConversationBuilder) WithNoTools() ufo.ConversationBuilder { return b }
 
+func (b fakeConversationBuilder) WithWorkdir(string) ufo.ConversationBuilder { return b }
+
 func (b fakeConversationBuilder) WithSystemPrompt(ufo.SystemPrompt) ufo.ConversationBuilder {
 	return b
 }

@@ -10,7 +10,7 @@ import (
 )
 
 // ListFiles returns the host directory listing tool. Relative paths start at
-// the working directory when the tool is created. It is not sandboxed.
+// the turn workdir, or the directory at tool creation if none is set. It is not sandboxed.
 func ListFiles() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
@@ -21,7 +21,8 @@ func ListFiles() Tool {
 			{Name: "path", Type: InputString, Description: "Absolute host directory path or path relative to the working directory"},
 		}},
 		run: func(ctx context.Context, args json.RawMessage) (string, error) {
-			return runListFiles(ctx, args, workdir, workdirErr)
+			dir, err := effectiveWorkdir(ctx, workdir, workdirErr)
+			return runListFiles(ctx, args, dir, err)
 		},
 	}
 }

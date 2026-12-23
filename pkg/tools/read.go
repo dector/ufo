@@ -13,8 +13,8 @@ import (
 
 const readMaxBytes = 64 * 1024
 
-// Read returns the host file tool. Relative paths start at the working directory
-// when the tool is created. It uses the process's OS permissions, not a sandbox.
+// Read returns the host file tool. Relative paths start at the turn workdir,
+// or the directory at tool creation if none is set. It is not sandboxed.
 func Read() Tool {
 	workdir, workdirErr := os.Getwd()
 	return Tool{
@@ -25,7 +25,8 @@ func Read() Tool {
 			{Name: "path", Type: InputString, Description: "Absolute host path or path relative to the working directory", Required: true},
 		}},
 		run: func(ctx context.Context, args json.RawMessage) (string, error) {
-			return runRead(ctx, args, workdir, workdirErr)
+			dir, err := effectiveWorkdir(ctx, workdir, workdirErr)
+			return runRead(ctx, args, dir, err)
 		},
 	}
 }

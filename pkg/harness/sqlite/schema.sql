@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     model_provider TEXT NOT NULL,
     model_id       TEXT NOT NULL,
     model_effort   TEXT NOT NULL,
-    tool_ids       TEXT NOT NULL
+    tool_ids       TEXT NOT NULL,
+    workdir        TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS threads (

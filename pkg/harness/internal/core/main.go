@@ -300,6 +300,7 @@ type ConversationInfo struct {
 	ThreadUID string
 	Model     Model
 	ToolIDs   []tools.ToolID // nil inherits the session; an empty selection disables tools.
+	Workdir   string         // Absolute override; empty inherits the session.
 }
 
 // ConversationIDs identifies a new conversation and its initial thread.

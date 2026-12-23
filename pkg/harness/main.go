@@ -4,6 +4,7 @@ package ufo
 import (
 	"context"
 
+	"ufo/internal/workdir"
 	"ufo/pkg/harness/internal/core"
 	"ufo/pkg/harness/sqlite"
 	"ufo/pkg/tools"
@@ -101,6 +102,12 @@ func Tools(first tools.Tool, rest ...tools.Tool) []tools.Tool {
 // ToolsFromContext returns a copy of the effective tool IDs for a runner turn.
 func ToolsFromContext(ctx context.Context) []tools.ToolID {
 	return core.ToolsFromContext(ctx)
+}
+
+// WorkdirFromContext returns the effective working directory for a runner turn.
+// An empty result means tools use their own defaults.
+func WorkdirFromContext(ctx context.Context) string {
+	return workdir.FromContext(ctx)
 }
 
 // NewSystemPromptBuilder creates a builder for conversation system instructions.
