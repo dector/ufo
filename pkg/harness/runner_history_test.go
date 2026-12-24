@@ -86,8 +86,9 @@ func TestHistoryReadFailureSkipsRunnerAndReleasesConversation(t *testing.T) {
 		t.Fatalf("Wait() = (%q, %v), want an empty reply and the history error", reply, err)
 	}
 	expectNoCall(t, runs, "runner call after history read failed")
-	if history, err := store.History(ctx, conversation.DefaultThread().UID()); err != nil || len(history) != 0 {
-		t.Fatalf("History() = (%+v, %v), want an empty history", history, err)
+	if history, err := store.History(ctx, conversation.DefaultThread().UID()); err != nil || len(history) != 1 ||
+		history[0].UID != turn.UID() || history[0].Input != "first" || history[0].Status != ufo.HistoryTurnFailed || len(history[0].Steps) != 0 {
+		t.Fatalf("History() = (%+v, %v), want the failed input without steps", history, err)
 	}
 
 	failRead = false

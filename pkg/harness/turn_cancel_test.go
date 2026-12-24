@@ -139,8 +139,10 @@ func TestCanceledTurnKeepsSavedParts(t *testing.T) {
 		if len(errs) != 1 || !errors.Is(errs[0], ufo.ErrTurnCanceled) {
 			t.Fatalf("PartsIter errors = %v, want just ErrTurnCanceled", errs)
 		}
-		if history, err := conversation.DefaultThread().History(t.Context()); err != nil || len(history) != 0 {
-			t.Fatalf("History() = (%#v, %v), want an empty history", history, err)
+		if history, err := conversation.DefaultThread().History(t.Context()); err != nil || len(history) != 1 ||
+			history[0].UID != turn.UID() || history[0].Status != ufo.HistoryTurnFailed || history[0].Failure != ufo.ErrTurnCanceled.Error() ||
+			len(history[0].Steps) != 2 || !reflect.DeepEqual(history[0].Steps[1], wantToolPart().Tool.Result) {
+			t.Fatalf("History() = (%#v, %v), want the canceled turn with the saved tool result", history, err)
 		}
 	})
 }

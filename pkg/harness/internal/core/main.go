@@ -66,7 +66,8 @@ type Conversation interface {
 // Thread is a path through a conversation's transcript tree.
 type Thread interface {
 	UID() string
-	// History returns completed turns along this thread's path.
+	// History returns completed, failed, and abandoned turns along this thread's path.
+	// Accepted and running turns are not included.
 	History(ctx context.Context) ([]HistoryTurn, error)
 	// SystemMessages returns the system messages along this thread's path, in order.
 	SystemMessages(ctx context.Context) ([]SystemMessage, error)
@@ -96,7 +97,7 @@ type SubmitResult interface {
 
 // Turn is a handle to an accepted turn.
 type Turn interface {
-	// UID identifies the stored turn and matches its UID in completed history.
+	// UID identifies the stored turn and matches its UID in history.
 	UID() string
 	// Wait returns the saved reply or the turn's error.
 	// Canceling the context stops waiting without canceling the turn.
@@ -285,6 +286,7 @@ type CompletedTurn struct {
 
 // HistoryStore reads thread transcripts without modifying the store.
 type HistoryStore interface {
+	// History returns completed, failed, and abandoned turns in transcript order.
 	History(ctx context.Context, threadUID string) ([]HistoryTurn, error)
 	SystemMessages(ctx context.Context, threadUID string) ([]SystemMessage, error)
 }
@@ -387,9 +389,22 @@ type ToolResultStep struct {
 
 func (ToolResultStep) turnStep() {}
 
-// HistoryTurn is a saved exchange returned when reading conversation history.
+// HistoryTurnStatus is the outcome of a turn in the saved transcript.
+type HistoryTurnStatus string
+
+const (
+	HistoryTurnCompleted HistoryTurnStatus = "completed"
+	HistoryTurnFailed    HistoryTurnStatus = "failed"
+	HistoryTurnAbandoned HistoryTurnStatus = "abandoned"
+)
+
+// HistoryTurn is a saved attempt, including any steps committed before it ended.
 type HistoryTurn struct {
 	UID   string
 	Input string
 	Steps []TurnStep
+	// Status is set by SQLite. A zero value from a custom store is treated as completed by the harness.
+	Status HistoryTurnStatus
+	// Failure is the stored failure reason, if any. Cancellation also records a failure reason.
+	Failure string
 }

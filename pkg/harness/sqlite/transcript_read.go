@@ -45,9 +45,10 @@ func (s *sqliteStore) SystemMessages(ctx context.Context, thread string) ([]core
 
 func (s *sqliteStore) History(ctx context.Context, thread string) ([]core.HistoryTurn, error) {
 	rows, err := s.db.QueryContext(ctx, threadPath+`
-		SELECT e.uid, e.turn_uid, e.kind, e.payload, COALESCE(e.result_call_uid, ''), c.call_uid, c.name, c.arguments
+		SELECT e.uid, e.turn_uid, e.kind, e.payload, COALESCE(e.result_call_uid, ''), c.call_uid, c.name, c.arguments,
+		       t.status, COALESCE(t.failure, '')
 		FROM path JOIN conversation_entries e ON e.uid = path.uid
-		JOIN turns t ON t.uid = e.turn_uid AND t.status = 'completed'
+		JOIN turns t ON t.uid = e.turn_uid AND t.status IN ('completed', 'failed', 'abandoned')
 		LEFT JOIN tool_calls c ON c.entry_uid = e.uid
 		ORDER BY path.depth DESC, c.call_order`, thread)
 	if err != nil {
@@ -58,10 +59,11 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]core.Histor
 	history := []core.HistoryTurn{}
 	var lastEntry string
 	for rows.Next() {
-		var entry, turnID, kind, resultID string
+		var entry, turnID, kind, resultID, failure string
+		var status core.HistoryTurnStatus
 		var callID, name sql.NullString
 		var data, arguments []byte
-		if err := rows.Scan(&entry, &turnID, &kind, &data, &resultID, &callID, &name, &arguments); err != nil {
+		if err := rows.Scan(&entry, &turnID, &kind, &data, &resultID, &callID, &name, &arguments, &status, &failure); err != nil {
 			return nil, err
 		}
 		if entry != lastEntry {
@@ -71,7 +73,7 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]core.Histor
 				return nil, err
 			}
 			if kind == "user" {
-				history = append(history, core.HistoryTurn{UID: turnID, Input: payload.Text})
+				history = append(history, core.HistoryTurn{UID: turnID, Input: payload.Text, Status: status, Failure: failure})
 				continue
 			}
 			if len(history) == 0 || history[len(history)-1].UID != turnID {

@@ -3,6 +3,7 @@ package ufo_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"testing/synctest"
@@ -26,7 +27,7 @@ func toolThen(afterResult func() error) streamingRunnerFunc {
 		if err := save(ufo.AssistantStep{ToolCalls: []ufo.ToolCall{{ID: "call-1", Name: "read_report"}}}); err != nil {
 			return ufo.AssistantStep{}, err
 		}
-		if err := save(ufo.ToolResultStep{CallID: "call-1", Status: ufo.ToolCallSucceeded, Summary: "Report loaded"}); err != nil {
+		if err := save(ufo.ToolResultStep{CallID: "call-1", Status: ufo.ToolCallSucceeded, Summary: "Report loaded", Output: []byte("report body")}); err != nil {
 			return ufo.AssistantStep{}, err
 		}
 		return ufo.AssistantStep{Text: "Here is the summary"}, afterResult()
@@ -45,7 +46,7 @@ func submitLiveTurn(t *testing.T, conversation ufo.Conversation) ufo.LiveTurn {
 func wantToolPart() ufo.SavedPart {
 	return ufo.SavedPart{Position: 1, Tool: &ufo.FinishedTool{
 		Call:   ufo.ToolCall{ID: "call-1", Name: "read_report"},
-		Result: ufo.ToolResultStep{CallID: "call-1", Status: ufo.ToolCallSucceeded, Summary: "Report loaded"},
+		Result: ufo.ToolResultStep{CallID: "call-1", Status: ufo.ToolCallSucceeded, Summary: "Report loaded", Output: []byte("report body")},
 	}}
 }
 
@@ -106,10 +107,13 @@ func TestPartsIterIncludesPartsSavedBeforeReading(t *testing.T) {
 	}
 }
 
-func TestPartsIterYieldsSavedProgressBeforeTurnError(t *testing.T) {
+func TestFailedTurnKeepsSavedProgressInLiveAndReopenedHistory(t *testing.T) {
+	ctx := t.Context()
 	failure := errors.New("runner failed after tool finished")
-	store := newMemoryStore(t)
-	conversation := newConversation(t, buildHarness(t, toolThen(func() error { return failure }), store))
+	path := filepath.Join(t.TempDir(), "chat.db")
+	writer := ufo.NewBuilder().WithSQLiteStore(path).WithRunner(toolThen(func() error { return failure })).MustBuild()
+	t.Cleanup(func() { _ = writer.Close(context.Background()) })
+	conversation := newConversation(t, writer)
 	turn := submitLiveTurn(t, conversation)
 
 	var parts []ufo.SavedPart
@@ -130,8 +134,42 @@ func TestPartsIterYieldsSavedProgressBeforeTurnError(t *testing.T) {
 	if len(errs) != 1 || !errors.Is(errs[0], failure) {
 		t.Fatalf("iterator errors = %v, want just %v", errs, failure)
 	}
-	history, err := conversation.DefaultThread().History(t.Context())
-	if err != nil || len(history) != 0 {
-		t.Fatalf("History() = (%#v, %v), want an empty history", history, err)
+	if err := writer.Close(ctx); err != nil {
+		t.Fatal(err)
 	}
+	want := []ufo.HistoryTurn{{
+		UID: turn.UID(), Input: "Summarize the report", Status: ufo.HistoryTurnFailed, Failure: failure.Error(),
+		Steps: []ufo.TurnStep{ufo.AssistantStep{ToolCalls: []ufo.ToolCall{wantToolPart().Tool.Call}}, wantToolPart().Tool.Result},
+	}}
+	findThread := func(h ufo.Harness) ufo.Thread {
+		t.Helper()
+		found, err := h.Session(ufo.SessionOptions{}).FindConversation(ctx, conversation.UID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found.DefaultThread()
+	}
+	assertHistory := func(thread ufo.Thread) {
+		t.Helper()
+		if got, err := thread.History(ctx); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("History() = (%#v, %v), want %#v", got, err, want)
+		}
+	}
+	reader := ufo.NewBuilder().WithSQLiteStore(path).ReadOnly().MustBuild()
+	t.Cleanup(func() { _ = reader.Close(context.Background()) })
+	assertHistory(findThread(reader))
+
+	followUp := historyRunnerFunc(func(_ context.Context, _, _ string, prior []ufo.HistoryTurn) (ufo.RunResult, error) {
+		if len(prior) != 0 {
+			t.Errorf("runner context = %#v, want no failed turns", prior)
+		}
+		return ufo.RunResult{Steps: assistantSteps("done")}, nil
+	})
+	reopened := ufo.NewBuilder().WithSQLiteStore(path).WithRunner(followUp).MustBuild()
+	t.Cleanup(func() { _ = reopened.Close(context.Background()) })
+	thread := findThread(reopened)
+	next := acceptedTurn(t, thread.TrySubmit(ctx, "Follow up"))
+	expectReply(t, next, "done")
+	want = append(want, ufo.HistoryTurn{UID: next.UID(), Input: "Follow up", Status: ufo.HistoryTurnCompleted, Steps: assistantSteps("done")})
+	assertHistory(thread)
 }

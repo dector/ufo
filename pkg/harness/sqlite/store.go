@@ -31,7 +31,7 @@ type Store interface {
 	Close() error
 }
 
-// ReadOnlyStore reads conversations and completed history from an existing SQLite database.
+// ReadOnlyStore reads conversations and transcript history from an existing SQLite database.
 // Call Close when done using it.
 type ReadOnlyStore interface {
 	core.HistoryStore

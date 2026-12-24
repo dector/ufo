@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -108,6 +109,18 @@ func TestConversationAbandonment(t *testing.T) {
 			checkStatus(accepted, "accepted")
 			checkStatus(completed, "completed")
 			checkStatus(otherRunning, "running")
+			history, err := conversation.DefaultThread().History(ctx)
+			if err != nil || len(history) == 0 || history[0].UID != completed || history[0].Status != ufo.HistoryTurnCompleted {
+				t.Fatalf("History() = (%+v, %v), want the completed turn first", history, err)
+			}
+			if mode == "read-only" {
+				if len(history) != 1 {
+					t.Fatalf("History() = %+v, want only the completed turn", history)
+				}
+			} else if len(history) != 2 || history[1].UID != running || history[1].Status != ufo.HistoryTurnAbandoned ||
+				history[1].Failure != "" || len(history[1].Steps) != 1 || !reflect.DeepEqual(history[1].Steps, assistantSteps("partial")) {
+				t.Fatalf("History() = %+v, want completed then abandoned with its saved step", history)
+			}
 			var partial string
 			if err := db.QueryRowContext(ctx, `SELECT json_extract(payload, '$.text') FROM conversation_entries
 				WHERE turn_uid = ? AND kind = 'assistant'`, running).Scan(&partial); err != nil || partial != "partial" {

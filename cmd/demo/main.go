@@ -86,7 +86,7 @@ func runChatWithBuilder(ctx context.Context, in io.Reader, out io.Writer, builde
 	var pending ufo.LiveTurn
 	var pendingCtx context.Context
 
-	fmt.Fprintf(out, "%s. Use /new to start, /export to print completed turns as JSON, /close to end a thread, Ctrl+C to cancel an active turn, or Ctrl+D to exit.\n", title)
+	fmt.Fprintf(out, "%s. Use /new to start, /export to print saved turns as JSON, /close to end a thread, Ctrl+C to cancel an active turn, or Ctrl+D to exit.\n", title)
 	for {
 		switch state {
 		case noConversation:
@@ -136,7 +136,7 @@ func runChatWithBuilder(ctx context.Context, in io.Reader, out io.Writer, builde
 		case command == "/new":
 			fmt.Fprintln(out, "A thread is already open. Use /close first.")
 		case strings.HasPrefix(command, "/"):
-			fmt.Fprintln(out, "Unknown command. Use /export to print completed turns or /close to end this thread.")
+			fmt.Fprintln(out, "Unknown command. Use /export to print saved turns or /close to end this thread.")
 		default:
 			turnCtx := ctx
 			if real {

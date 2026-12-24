@@ -16,9 +16,11 @@ type conversationExport struct {
 }
 
 type exportTurn struct {
-	ID    string       `json:"id"`
-	Input string       `json:"input"`
-	Steps []exportStep `json:"steps"`
+	ID      string                `json:"id"`
+	Input   string                `json:"input"`
+	Status  ufo.HistoryTurnStatus `json:"status"`
+	Failure string                `json:"failure,omitempty"`
+	Steps   []exportStep          `json:"steps"`
 }
 
 type exportStep struct {
@@ -44,7 +46,10 @@ func exportConversation(ctx context.Context, out io.Writer, thread ufo.Thread, c
 	}
 	export := conversationExport{ConversationID: conversationID, ThreadID: thread.UID(), Turns: make([]exportTurn, 0, len(history))}
 	for _, turn := range history {
-		entry := exportTurn{ID: turn.UID, Input: turn.Input, Steps: make([]exportStep, 0, len(turn.Steps))}
+		entry := exportTurn{
+			ID: turn.UID, Input: turn.Input, Status: turn.Status, Failure: turn.Failure,
+			Steps: make([]exportStep, 0, len(turn.Steps)),
+		}
 		for _, step := range turn.Steps {
 			switch step := step.(type) {
 			case ufo.AssistantStep:

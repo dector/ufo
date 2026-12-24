@@ -286,9 +286,16 @@ func (h *turnHarness) runSteps(ctx context.Context, conversationID, threadID, in
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	history, err := h.store.History(ctx, threadID)
+	transcript, err := h.store.History(ctx, threadID)
 	if err != nil {
 		return nil, fmt.Errorf("ufo: read history: %w", err)
+	}
+	// Transcript visibility does not change the runner's context policy.
+	history := make([]HistoryTurn, 0, len(transcript))
+	for _, prior := range transcript {
+		if prior.Status == HistoryTurnCompleted || prior.Status == "" {
+			history = append(history, prior)
+		}
 	}
 	messages, err := h.store.SystemMessages(ctx, threadID)
 	if err != nil {

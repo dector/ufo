@@ -6,7 +6,7 @@
 - **Submission** — A request to start a turn. Acceptance means the input was saved, not that the runner finished. A busy conversation rejects new submissions rather than queueing them.
 - **Turn** — One accepted input and the work it triggers, including any tool calls and the final reply or failure. A conversation is busy until the turn finishes finalizing.
 - **Step** — An ordered record within a turn: assistant output (text, tool calls, or both) or a tool result.
-- **Transcript** — The system, user, assistant, and tool-result entries on a thread. `Thread.History` returns completed turns; `Thread.SystemMessages` returns prompt history.
+- **Transcript** — The system, user, assistant, and tool-result entries on a thread. `Thread.History` returns completed, failed, and abandoned turns with their committed steps; `Thread.SystemMessages` returns prompt history.
 - **Saved part** — A committed piece of a live turn, exposed as assistant text or a tool call paired with its result.
 - **Live event** — A transient progress notification, such as a tool starting or assistant text streaming. Live events are not transcript records.
 - **Runner** — Takes an input and prior history and produces the turn’s steps. UFO supplies a default runner for `WithModelBackend`; `WithRunner` lets an application replace it.

@@ -54,6 +54,7 @@ type (
 	RunResult             = core.RunResult
 	CompletedTurn         = core.CompletedTurn
 	HistoryTurn           = core.HistoryTurn
+	HistoryTurnStatus     = core.HistoryTurnStatus
 	TurnStep              = core.TurnStep
 	AssistantStep         = core.AssistantStep
 	ToolCall              = core.ToolCall
@@ -71,6 +72,10 @@ type ConversationAbandoner = core.ConversationAbandoner
 type AbandonmentStore = core.AbandonmentStore
 
 const (
+	HistoryTurnCompleted = core.HistoryTurnCompleted
+	HistoryTurnFailed    = core.HistoryTurnFailed
+	HistoryTurnAbandoned = core.HistoryTurnAbandoned
+
 	ToolCallSucceeded = core.ToolCallSucceeded
 	ToolCallFailed    = core.ToolCallFailed
 )

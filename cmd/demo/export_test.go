@@ -41,6 +41,9 @@ func TestChatExport(t *testing.T) {
 	if first.Input != "how are you" || second.Input != "hello" || first.ID == "" || second.ID == "" || first.ID == second.ID {
 		t.Fatalf("unexpected exported turns: %+v", conversation.Turns)
 	}
+	if first.Status != ufo.HistoryTurnCompleted || second.Status != ufo.HistoryTurnCompleted {
+		t.Fatalf("unexpected exported turn statuses: %+v", conversation.Turns)
+	}
 	if len(first.Steps) != 3 {
 		t.Fatalf("first turn steps = %+v, want a tool request, result, and reply", first.Steps)
 	}
