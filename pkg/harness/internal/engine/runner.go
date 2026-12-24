@@ -11,19 +11,19 @@ import (
 	"github.com/dector/ufo/pkg/harness/internal/toolregistry"
 )
 
-const maxLlmToolCalls = 8
-
 // Runner runs the model/tool loop for a harness.
 type Runner struct {
-	backend      ai.Backend
-	toolRegistry toolregistry.Registry
+	backend             ai.Backend
+	toolRegistry        toolregistry.Registry
+	maxToolCallsPerTurn int
 }
 
 var _ core.EventRunner = Runner{}
 
-// New creates a runner with the given backend and validated tool registry.
-func New(backend ai.Backend, registry toolregistry.Registry) Runner {
-	return Runner{backend: backend, toolRegistry: registry}
+// New creates a runner with the given backend, validated tool registry, and
+// per-turn tool call limit. A zero limit allows any number of tool calls.
+func New(backend ai.Backend, registry toolregistry.Registry, maxToolCallsPerTurn int) Runner {
+	return Runner{backend: backend, toolRegistry: registry, maxToolCallsPerTurn: maxToolCallsPerTurn}
 }
 
 func (r Runner) Run(ctx context.Context, conversationID, input string, history []core.HistoryTurn) (core.RunResult, error) {
@@ -98,7 +98,7 @@ func (r Runner) RunWithEvents(ctx context.Context, _ string, input string, histo
 			}
 			return step, nil
 		}
-		if len(step.ToolCalls) > maxLlmToolCalls-len(seen) {
+		if r.maxToolCallsPerTurn > 0 && len(step.ToolCalls) > r.maxToolCallsPerTurn-len(seen) {
 			return core.AssistantStep{}, errors.New("LLM backend exceeded the per-turn tool call limit")
 		}
 		for _, call := range step.ToolCalls {

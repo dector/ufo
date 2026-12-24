@@ -24,6 +24,10 @@ type HarnessBuilder interface {
 	// Sessions and conversations still select which tools to offer.
 	// Build rejects nil tools, invalid or duplicate IDs, and custom tools in the ufo namespace.
 	WithToolRegistry(registry ToolRegistry) HarnessBuilder
+	// WithMaxToolCallsPerTurn limits individual tool calls across a turn in the default runner.
+	// Zero (the default) means no limit. If a batch would exceed a positive limit,
+	// the runner rejects the whole batch. Build rejects negative limits before opening the store.
+	WithMaxToolCallsPerTurn(max int) HarnessBuilder
 	// WithRunner configures a custom runner instead of a model backend.
 	WithRunner(runner Runner) HarnessBuilder
 	// WithAutoAbandonOnFind marks stale running turns when FindConversation
@@ -36,10 +40,11 @@ type HarnessBuilder interface {
 }
 
 type builder struct {
-	inner    core.HarnessBuilder
-	runner   Runner
-	backend  ai.Backend
-	registry ToolRegistry
+	inner               core.HarnessBuilder
+	runner              Runner
+	backend             ai.Backend
+	registry            ToolRegistry
+	maxToolCallsPerTurn int
 }
 
 // NewBuilder creates a builder for a writable or read-only core.
@@ -93,6 +98,11 @@ func (b *builder) WithToolRegistry(registry ToolRegistry) HarnessBuilder {
 	return b
 }
 
+func (b *builder) WithMaxToolCallsPerTurn(max int) HarnessBuilder {
+	b.maxToolCallsPerTurn = max
+	return b
+}
+
 func (b *builder) WithRunner(runner Runner) HarnessBuilder {
 	b.runner = runner
 	return b
@@ -109,6 +119,9 @@ func (b *builder) ReadOnly() HarnessBuilder {
 }
 
 func (b *builder) Build() (Harness, error) {
+	if b.maxToolCallsPerTurn < 0 {
+		return nil, errors.New("ufo: max tool calls per turn must be non-negative")
+	}
 	runner := b.runner
 	if b.backend != nil {
 		if runner != nil {
@@ -118,7 +131,7 @@ func (b *builder) Build() (Harness, error) {
 		if err != nil {
 			return nil, err
 		}
-		runner = engine.New(b.backend, registry)
+		runner = engine.New(b.backend, registry, b.maxToolCallsPerTurn)
 	}
 	return b.inner.WithRunner(runner).Build()
 }
