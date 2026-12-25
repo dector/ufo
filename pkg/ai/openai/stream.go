@@ -264,9 +264,12 @@ type responseEvent struct {
 }
 
 type responseUsage struct {
-	InputTokens  *int `json:"input_tokens"`
-	OutputTokens *int `json:"output_tokens"`
-	TotalTokens  *int `json:"total_tokens"`
+	InputTokens        *int `json:"input_tokens"`
+	OutputTokens       *int `json:"output_tokens"`
+	TotalTokens        *int `json:"total_tokens"`
+	InputTokensDetails struct {
+		CachedTokens *int `json:"cached_tokens"`
+	} `json:"input_tokens_details"`
 }
 
 func (u *responseUsage) tokenUsage() *ai.TokenUsage {
@@ -277,6 +280,9 @@ func (u *responseUsage) tokenUsage() *ai.TokenUsage {
 	usage.TotalTokens = usage.InputTokens + usage.OutputTokens
 	if u.TotalTokens != nil {
 		usage.TotalTokens = *u.TotalTokens
+	}
+	if cached := u.InputTokensDetails.CachedTokens; cached != nil && *cached >= 0 && *cached <= usage.InputTokens {
+		usage.CachedInputTokens = cached
 	}
 	return usage
 }

@@ -220,6 +220,10 @@ func cloneUsage(usage *ai.TokenUsage) *ai.TokenUsage {
 		return nil
 	}
 	cloned := *usage
+	if usage.CachedInputTokens != nil {
+		cached := *usage.CachedInputTokens
+		cloned.CachedInputTokens = &cached
+	}
 	return &cloned
 }
 

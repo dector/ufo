@@ -43,6 +43,8 @@ type TokenUsage struct {
 	InputTokens  int `json:"input_tokens"`
 	OutputTokens int `json:"output_tokens"`
 	TotalTokens  int `json:"total_tokens"`
+	// CachedInputTokens is the subset of input read from cache. Nil means unreported.
+	CachedInputTokens *int `json:"cached_input_tokens,omitempty"`
 }
 
 func (TextDelta) streamEvent()  {}
