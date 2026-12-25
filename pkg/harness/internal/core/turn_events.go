@@ -5,6 +5,8 @@ import (
 	"iter"
 	"slices"
 	"sync"
+
+	"github.com/dector/ufo/pkg/ai"
 )
 
 const turnEventQueueSize = 64
@@ -14,6 +16,7 @@ type turnEvents struct {
 	unfinished  []TurnEvent
 	subscribers map[*eventSubscriber]struct{}
 	ended       bool
+	latestUsage *ai.TokenUsage
 }
 
 type eventSubscriber struct {
@@ -30,6 +33,7 @@ func (e *turnEvents) publish(event TurnEvent) {
 	case AssistantStarted, ToolStarted:
 		e.unfinished = append(e.unfinished, event)
 	case AssistantFinished:
+		e.latestUsage = event.Step.ContextWindow.Usage
 		e.unfinished = slices.DeleteFunc(e.unfinished, func(start TurnEvent) bool {
 			assistant, ok := start.(AssistantStarted)
 			return ok && assistant.AssistantID == event.AssistantID
@@ -211,7 +215,16 @@ func cloneEvent(event TurnEvent) TurnEvent {
 	}
 }
 
+func cloneUsage(usage *ai.TokenUsage) *ai.TokenUsage {
+	if usage == nil {
+		return nil
+	}
+	cloned := *usage
+	return &cloned
+}
+
 func cloneAssistant(step AssistantStep) AssistantStep {
+	step.ContextWindow.Usage = cloneUsage(step.ContextWindow.Usage)
 	step.ToolCalls = slices.Clone(step.ToolCalls)
 	for i := range step.ToolCalls {
 		step.ToolCalls[i].Arguments = slices.Clone(step.ToolCalls[i].Arguments)

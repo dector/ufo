@@ -46,7 +46,8 @@ func (r Runner) RunWithEvents(ctx context.Context, _ string, input string, histo
 	model := core.ModelFromContext(ctx)
 	request := ai.Request{
 		Model: model.ID, Effort: model.Effort,
-		Instructions: core.SystemPromptFromContext(ctx).Text(),
+		Instructions:        core.SystemPromptFromContext(ctx).Text(),
+		ContextWindowTokens: model.ContextWindowTokens,
 	}
 	selected, err := r.selectTools(core.ToolsFromContext(ctx), &request)
 	if err != nil {
@@ -86,7 +87,9 @@ func (r Runner) RunWithEvents(ctx context.Context, _ string, input string, histo
 		if err != nil {
 			return core.AssistantStep{}, err
 		}
-		step := core.AssistantStep{Text: completion.Text}
+		step := core.AssistantStep{Text: completion.Text, ContextWindow: core.ContextWindow{
+			MaxTokens: model.ContextWindowTokens, Usage: completion.Usage,
+		}}
 		for _, call := range completion.ToolCalls {
 			step.ToolCalls = append(step.ToolCalls, core.ToolCall{
 				ID: call.ID, Name: call.Name, Arguments: call.Arguments,

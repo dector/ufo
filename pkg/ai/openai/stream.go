@@ -259,7 +259,26 @@ type responseEvent struct {
 			Reason string `json:"reason"`
 		} `json:"incomplete_details"`
 		Output []json.RawMessage `json:"output"`
+		Usage  *responseUsage    `json:"usage"`
 	} `json:"response"`
+}
+
+type responseUsage struct {
+	InputTokens  *int `json:"input_tokens"`
+	OutputTokens *int `json:"output_tokens"`
+	TotalTokens  *int `json:"total_tokens"`
+}
+
+func (u *responseUsage) tokenUsage() *ai.TokenUsage {
+	if u == nil || u.InputTokens == nil || u.OutputTokens == nil {
+		return nil
+	}
+	usage := &ai.TokenUsage{InputTokens: *u.InputTokens, OutputTokens: *u.OutputTokens}
+	usage.TotalTokens = usage.InputTokens + usage.OutputTokens
+	if u.TotalTokens != nil {
+		usage.TotalTokens = *u.TotalTokens
+	}
+	return usage
 }
 
 type responseCompletion struct {
@@ -302,7 +321,9 @@ func readLlmCompletion(body io.Reader, apiKey string, yieldText func(string) boo
 				return responseCompletion{}, errStreamStopped
 			}
 		case "response.completed":
-			return parseResponseCompletion(event.Response.Output)
+			completion, err := parseResponseCompletion(event.Response.Output)
+			completion.reply.Usage = event.Response.Usage.tokenUsage()
+			return completion, err
 		case "error", "response.failed", "response.incomplete":
 			for _, detail := range []string{event.Message, event.Response.Error.Message, event.Response.Incomplete.Reason} {
 				if detail := errtext.Safe(detail, apiKey, 400); detail != "" {

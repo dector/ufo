@@ -6,6 +6,7 @@ import (
 	"errors"
 	"iter"
 
+	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/tools"
 )
 
@@ -102,6 +103,21 @@ type Turn interface {
 	// Wait returns the saved reply or the turn's error.
 	// Canceling the context stops waiting without canceling the turn.
 	Wait(ctx context.Context) (string, error)
+}
+
+// ContextWindowTurn is an optional capability on turns returned by the writable harness.
+type ContextWindowTurn interface {
+	Turn
+	// ContextWindow returns a snapshot, safe to read while the turn runs or after Wait.
+	ContextWindow() ContextWindow
+}
+
+// ContextWindow holds the configured limit and last saved reply's token usage for this turn.
+// This is not a prediction of the next request's size or a sum across model calls.
+type ContextWindow struct {
+	MaxTokens int // Zero means the limit is unknown.
+	// Usage is nil before the first reply is saved, or if the latest saved reply has no counts.
+	Usage *ai.TokenUsage
 }
 
 // CancelableTurn is an optional capability on turns returned by the writable harness.
@@ -364,8 +380,9 @@ type TurnStep interface {
 
 // AssistantStep contains text, a batch of tool calls in call order, or both.
 type AssistantStep struct {
-	Text      string
-	ToolCalls []ToolCall
+	Text          string
+	ToolCalls     []ToolCall
+	ContextWindow ContextWindow // Limit and usage for this reply.
 }
 
 func (AssistantStep) turnStep() {}

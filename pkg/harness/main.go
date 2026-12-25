@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/dector/ufo/internal/workdir"
+	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness/internal/core"
 	"github.com/dector/ufo/pkg/harness/sqlite"
 	"github.com/dector/ufo/pkg/tools"
@@ -28,6 +29,9 @@ type (
 	SystemMessage         = core.SystemMessage
 	SubmitResult          = core.SubmitResult
 	Turn                  = core.Turn
+	ContextWindowTurn     = core.ContextWindowTurn
+	ContextWindow         = core.ContextWindow
+	TokenUsage            = ai.TokenUsage
 	CancelableTurn        = core.CancelableTurn
 	LiveTurn              = core.LiveTurn
 	EventTurn             = core.EventTurn

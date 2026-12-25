@@ -82,7 +82,7 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]core.Histor
 			turn := &history[len(history)-1]
 			switch kind {
 			case "assistant":
-				turn.Steps = append(turn.Steps, core.AssistantStep{Text: payload.Text})
+				turn.Steps = append(turn.Steps, payload.assistant())
 			case "tool_result":
 				turn.Steps = append(turn.Steps, payload.toolResult(resultID))
 			default:
@@ -98,6 +98,10 @@ func (s *sqliteStore) History(ctx context.Context, thread string) ([]core.Histor
 		}
 	}
 	return history, rows.Err()
+}
+
+func (p entryPayload) assistant() core.AssistantStep {
+	return core.AssistantStep{Text: p.Text, ContextWindow: core.ContextWindow{MaxTokens: p.ContextWindowTokens, Usage: p.Usage}}
 }
 
 func (p entryPayload) toolResult(id string) core.ToolResultStep {
@@ -138,7 +142,8 @@ func (s *sqliteStore) ReadTurnParts(ctx context.Context, turn string, afterPosit
 		}
 		switch kind {
 		case "assistant":
-			part.Assistant = &core.AssistantStep{Text: payload.Text}
+			step := payload.assistant()
+			part.Assistant = &step
 		case "tool_result":
 			part.Tool = &core.FinishedTool{
 				Call:   core.ToolCall{ID: id, Name: name, Arguments: arguments},

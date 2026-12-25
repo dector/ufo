@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/dector/ufo/pkg/ai"
 	"github.com/dector/ufo/pkg/harness/internal/core"
 )
 
@@ -16,16 +17,21 @@ type entryPayload struct {
 	Status  core.ToolCallStatus `json:"status,omitempty"`
 	Summary string              `json:"summary,omitempty"`
 	Output  []byte              `json:"output,omitempty"`
+	// The root holds the model override; assistant entries hold the effective limit and counts.
+	ContextWindowTokens int            `json:"context_window_tokens,omitempty"`
+	Usage               *ai.TokenUsage `json:"usage,omitempty"`
 }
 
 func (s *sqliteStore) LookupConversation(ctx context.Context, uid string) (core.ConversationInfo, error) {
 	var info core.ConversationInfo
 	var toolIDs string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT t.uid, c.model_provider, c.model_id, c.model_effort, c.tool_ids, c.workdir
+		SELECT t.uid, c.model_provider, c.model_id, c.model_effort, c.tool_ids, c.workdir,
+		       COALESCE(json_extract(root.payload, '$.context_window_tokens'), 0)
 		FROM conversations c JOIN threads t ON t.conversation_uid = c.uid AND t.is_default = 1
+		LEFT JOIN conversation_entries root ON root.conversation_uid = c.uid AND root.parent_uid IS NULL
 		WHERE c.uid = ?`, uid).
-		Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort, &toolIDs, &info.Workdir)
+		Scan(&info.ThreadUID, &info.Model.Provider, &info.Model.ID, &info.Model.Effort, &toolIDs, &info.Workdir, &info.Model.ContextWindowTokens)
 	if errors.Is(err, sql.ErrNoRows) {
 		return core.ConversationInfo{}, core.ErrConversationNotFound
 	}
@@ -59,7 +65,7 @@ func (s *sqliteStore) CreateConversation(ctx context.Context, options core.Conve
 	if err != nil {
 		return core.ConversationIDs{}, err
 	}
-	root, err := insertEntry(ctx, tx, conversationID, "", "", "system", "", entryPayload{Base: options.SystemPrompt.Text()})
+	root, err := insertEntry(ctx, tx, conversationID, "", "", "system", "", entryPayload{Base: options.SystemPrompt.Text(), ContextWindowTokens: options.Model.ContextWindowTokens})
 	if err != nil {
 		return core.ConversationIDs{}, err
 	}
@@ -232,7 +238,7 @@ func (w *entryWriter) appendSteps(ctx context.Context, turn string, steps []core
 func (w *entryWriter) appendStep(ctx context.Context, turn string, step core.TurnStep) error {
 	switch step := step.(type) {
 	case core.AssistantStep:
-		if err := w.append(ctx, turn, "assistant", "", entryPayload{Text: step.Text}); err != nil {
+		if err := w.append(ctx, turn, "assistant", "", entryPayload{Text: step.Text, ContextWindowTokens: step.ContextWindow.MaxTokens, Usage: step.ContextWindow.Usage}); err != nil {
 			return err
 		}
 		for i, call := range step.ToolCalls {

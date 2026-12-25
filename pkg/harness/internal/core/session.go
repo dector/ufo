@@ -14,6 +14,8 @@ type Model struct {
 	Provider string
 	ID       string
 	Effort   string
+	// ContextWindowTokens is the configured maximum context size. Zero means unknown.
+	ContextWindowTokens int
 }
 
 // SessionOptions configures a session.
@@ -43,7 +45,8 @@ type Session interface {
 
 // ConversationBuilder configures a new conversation before saving it.
 type ConversationBuilder interface {
-	// WithModel sets the conversation model override. Empty fields inherit from the session.
+	// WithModel sets the conversation model override. Empty fields inherit from the session,
+	// except the context limit, which only inherits for the same provider and model ID.
 	WithModel(model Model) ConversationBuilder
 	// WithTools replaces the session's tool selection for this conversation.
 	WithTools(first tools.Tool, rest ...tools.Tool) ConversationBuilder
@@ -124,6 +127,7 @@ func (b conversationBuilder) MustBuild(ctx context.Context) Conversation {
 }
 
 func (m Model) withOverrides(overrides Model) Model {
+	provider, id := m.Provider, m.ID
 	if overrides.Provider != "" {
 		m.Provider = overrides.Provider
 	}
@@ -132,6 +136,12 @@ func (m Model) withOverrides(overrides Model) Model {
 	}
 	if overrides.Effort != "" {
 		m.Effort = overrides.Effort
+	}
+	if m.Provider != provider || m.ID != id || m.ContextWindowTokens < 0 {
+		m.ContextWindowTokens = 0
+	}
+	if overrides.ContextWindowTokens > 0 {
+		m.ContextWindowTokens = overrides.ContextWindowTokens
 	}
 	return m
 }

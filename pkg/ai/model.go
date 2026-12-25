@@ -9,6 +9,8 @@ type Request struct {
 	Instructions string
 	Messages     []Message
 	Tools        []ToolDefinition
+	// ContextWindowTokens is the configured maximum context size. Zero means unknown.
+	ContextWindowTokens int
 }
 
 // Message is a text message in the model's input.
@@ -31,6 +33,16 @@ type TextDelta struct {
 type Completion struct {
 	Text      string
 	ToolCalls []ToolCall
+	// Usage is nil if the backend did not report token counts for this reply.
+	Usage *TokenUsage
+}
+
+// TokenUsage counts tokens for a single model response, not a whole tool loop.
+// InputTokens includes cached input; OutputTokens includes reasoning tokens when counted by the provider.
+type TokenUsage struct {
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
+	TotalTokens  int `json:"total_tokens"`
 }
 
 func (TextDelta) streamEvent()  {}

@@ -236,7 +236,10 @@ func (s turnThread) TrySubmit(ctx context.Context, text string) SubmitResult {
 
 	parts, _ := h.store.(PartsStore)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	turn := &runningTurn{id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}), lifecycle: &h.lifecycle, cancel: cancel}
+	turn := &runningTurn{
+		id: id, done: make(chan struct{}), parts: parts, changed: make(chan struct{}),
+		lifecycle: &h.lifecycle, cancel: cancel, contextWindowTokens: s.settings.model.ContextWindowTokens,
+	}
 	accepted = true // The runner now owns this admission through finalization.
 	go h.run(ctx, s.conversationID, s.id, text, s.settings, turn)
 	return submission{turn: turn}
@@ -390,19 +393,26 @@ func (s submission) Turn() (Turn, error) { return s.turn, s.err }
 func (s submission) LiveTurn() (LiveTurn, error) { return s.turn, s.err }
 
 type runningTurn struct {
-	lifecycle *lifecycle
-	id        string
-	done      chan struct{}
-	reply     string
-	err       error
-	parts     PartsStore
-	events    turnEvents
+	lifecycle           *lifecycle
+	id                  string
+	done                chan struct{}
+	reply               string
+	err                 error
+	parts               PartsStore
+	events              turnEvents
+	contextWindowTokens int
 
 	cancel context.CancelFunc
 
 	mu         sync.Mutex
 	finalizing bool
 	changed    chan struct{}
+}
+
+func (t *runningTurn) ContextWindow() ContextWindow {
+	t.events.mu.Lock()
+	defer t.events.mu.Unlock()
+	return ContextWindow{MaxTokens: t.contextWindowTokens, Usage: cloneUsage(t.events.latestUsage)}
 }
 
 func (t *runningTurn) Cancel() {
